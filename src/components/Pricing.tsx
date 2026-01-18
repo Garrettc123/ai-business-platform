@@ -4,7 +4,7 @@ import { Clock, Wrench, Headphones, ArrowRight } from "lucide-react";
 
 const Pricing = () => {
   return (
-    <section className="py-24 relative">
+    <section id="pricing" className="py-24 relative">
       <div className="absolute inset-0 bg-gradient-to-b from-transparent via-primary/5 to-transparent" />
       
       <div className="container px-4 relative z-10">
