@@ -1,0 +1,12 @@
+build/
+dist/
+*.log
+__pycache__/
+*.py[cod]
+venv/
+.env
+.env.local
+node_modules/
+artifacts/
+*.sqlite3
+*.db
