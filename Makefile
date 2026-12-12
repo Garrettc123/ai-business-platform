@@ -1,67 +1,32 @@
-.PHONY: help build up down logs ps clean test deploy k8s-deploy k8s-delete
+# Monorepo task runner. Each project still owns its own tooling under projects/<name>.
+PY ?= python3
+PROJECTS := ai-business-platform ai-agent-platform aan-autonomous-agent-network \
+            ai-business-automation-tree ai-co-founder ai-infrastructure-architect-master \
+            ai-swarm-crypto-bounty-system
 
-help: ## Show this help message
-	@echo 'Usage: make [target]'
-	@echo ''
-	@echo 'Available targets:'
-	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "  %-15s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+.PHONY: help list test test-bounty test-automation test-cofounder build-cofounder compile-check
 
-build: ## Build Docker images
-	docker-compose build
+help: ## Show targets
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-18s %s\n",$$1,$$2}'
 
-up: ## Start all services
-	docker-compose up -d
+list: ## List the projects in this monorepo
+	@for p in $(PROJECTS); do echo "projects/$$p"; done
 
-down: ## Stop all services
-	docker-compose down
+test: compile-check test-bounty test-automation test-cofounder ## Run every project's checks
 
-logs: ## View logs
-	docker-compose logs -f
+compile-check: ## Byte-compile all Python projects (syntax check)
+	$(PY) -m compileall -q projects/ai-business-platform projects/ai-agent-platform \
+	  projects/ai-infrastructure-architect-master projects/ai-business-automation-tree \
+	  projects/ai-swarm-crypto-bounty-system
 
-ps: ## Show service status
-	docker-compose ps
+test-bounty: ## Tests for ai-swarm-crypto-bounty-system
+	cd projects/ai-swarm-crypto-bounty-system && $(PY) -m pip install -q -r requirements.txt pytest && $(PY) -m pytest -q
 
-clean: ## Remove all containers, volumes, and images
-	docker-compose down -v
-	docker system prune -f
+test-automation: ## Tests for ai-business-automation-tree
+	cd projects/ai-business-automation-tree && $(PY) -m pip install -q pytest pytest-asyncio pytest-mock fastapi uvicorn pydantic requests aiohttp python-dotenv pyyaml httpx && $(PY) -m pytest -q
 
-test: ## Run tests
-	docker-compose exec app pytest
+test-cofounder: ## Tests for ai-co-founder (frontend)
+	cd projects/ai-co-founder && npm ci --no-audit --no-fund && npm test
 
-restart: ## Restart services
-	docker-compose restart
-
-# Kubernetes targets
-k8s-deploy: ## Deploy to Kubernetes
-	kubectl apply -f k8s/namespace.yaml
-	kubectl apply -f k8s/secrets.yaml
-	kubectl apply -f k8s/configmap.yaml
-	kubectl apply -f k8s/postgres.yaml
-	kubectl apply -f k8s/redis.yaml
-	kubectl apply -f k8s/deployment.yaml
-	kubectl apply -f k8s/ingress.yaml
-
-k8s-delete: ## Delete Kubernetes resources
-	kubectl delete -f k8s/
-
-k8s-status: ## Check Kubernetes deployment status
-	kubectl get all -n ai-platform
-
-k8s-logs: ## View Kubernetes logs
-	kubectl logs -l app=ai-platform -n ai-platform -f
-
-k8s-shell: ## Get shell in running pod
-	kubectl exec -it $$(kubectl get pod -l app=ai-platform -n ai-platform -o jsonpath='{.items[0].metadata.name}') -n ai-platform -- bash
-
-# Development targets
-dev: ## Start in development mode
-	docker-compose -f docker-compose.yml up
-
-prod: ## Start in production mode
-	docker-compose up -d
-
-backup: ## Backup database
-	docker-compose exec postgres pg_dump -U admin ai_platform > backup_$$(date +%Y%m%d_%H%M%S).sql
-
-restore: ## Restore database (use BACKUP_FILE=filename.sql)
-	cat $(BACKUP_FILE) | docker-compose exec -T postgres psql -U admin ai_platform
+build-cofounder: ## Production build of ai-co-founder
+	cd projects/ai-co-founder && npm ci --no-audit --no-fund && npm run build
