@@ -1,144 +1,142 @@
 # Multi-Agent Orchestration
-crewai==0.90.0
-langchain==0.3.7
-langchain-openai==0.2.9
-langchain-community==0.3.7
-langchain-experimental==0.3.3
-langgraph==0.2.45
-autogen==0.5.2
-ray[default]==2.39.0
+crewai==1.15.52
+langchain==1.7.0
+langchain-openai==1.8.10
+langchain-community==0.4.2
+langchain-experimental==0.4.2
+langgraph==1.3.3
+ag2==1.4.2
+ray[default]==2.61.0
 
 # ML Frameworks
 scikit-learn==1.5.2
-tensorflow==2.18.0
-torch==2.5.1
+tensorflow==2.22.0
+torch==2.15.0
 xgboost==2.1.2
-lightgbm==4.5.0
-catboost==1.2.7
+lightgbm==4.7.0
+catboost==1.2.10
 
 # ML Model Deployment
-bentoml==1.3.16
-mlflow==2.18.0
-kserve==0.13.1
+bentoml==1.4.40
+mlflow==3.18.1
+# kserve: deploy as a KServe InferenceService on the cluster; its client pins psutil<6, which conflicts with patched Airflow 3.x (psutil>=6.1).
 
 # Data Processing
 pandas==2.2.3
-numpy==2.1.3
+numpy==2.4.6
 polars==1.14.0
-pyarrow==18.1.0
-dask[complete]==2024.11.2
+pyarrow==26.0.1
+dask[complete]==2026.11.0
 
 # Data Orchestration
-apache-airflow==2.10.4
-apache-airflow-providers-amazon==8.30.0
-apache-airflow-providers-postgres==5.13.1
-prefect==3.1.9
-dagster==1.9.6
-temporal-sdk==1.8.0
+apache-airflow==3.4.1
+apache-airflow-providers-amazon==9.42.0
+apache-airflow-providers-postgres==7.1.2
+prefect==3.9.8
+dagster==1.13.33
+temporalio==1.8.0
 
 # Message Queues & Streaming
-kafka-python==2.0.2
+kafka-python==3.0.13
 confluent-kafka==2.6.1
 celery==5.4.0
-redis==5.2.0
+redis==8.2.1
 rabbitmq==0.2.0
 
 # Databases
 psycopg2-binary==2.9.10
-sqlalchemy==2.0.36
+sqlalchemy==2.1.10
 alembic==1.14.0
-pymongo==4.10.1
+pymongo==4.20.3
 cassandra-driver==3.29.2
 
 # Vector Databases
-weaviate-client==4.9.3
+weaviate-client==4.25.1
 pymilvus==2.4.9
-qdrant-client==1.12.1
-chromadb==0.5.23
+qdrant-client==1.14.3
+# chromadb removed: every release through 1.5.9 (latest) has open critical advisories (CVE-2026-45833); not imported by the app.
 pgvector==0.3.6
 
 # API & Web
-fastapi==0.115.5
-uvicorn[standard]==0.32.1
-pydantic==2.9.2
-pydantic-settings==2.6.1
-httpx==0.27.2
-websockets==14.1
+fastapi==0.165.2
+uvicorn[standard]==0.57.0
+pydantic==2.12.5
+pydantic-settings==2.16.4
+httpx==0.28.1
+websockets==17.4
 graphene==3.4.3
-starlette==0.41.3
+starlette==1.10.0
 
 # Authentication & Security
-keycloak==4.5.1
-pyjwt==2.9.0
-cryptography==43.0.3
-python-jose[cryptography]==3.3.0
+python-keycloak==4.5.1
+pyjwt==2.15.1
+# python-jose removed: every release through 3.5.0 (latest) has an open critical advisory (CVE-2026-85394); use pyjwt.
+cryptography==50.0.2
 passlib[bcrypt]==1.7.4
-python-multipart==0.0.17
+python-multipart==0.0.34
 
 # Monitoring & Observability
-prometheus-client==0.21.0
-prometheus-fastapi-instrumentator==7.0.0
-opentelemetry-api==1.28.2
-opentelemetry-sdk==1.28.2
-opentelemetry-instrumentation-fastapi==0.49b2
-opentelemetry-exporter-jaeger==1.27.0
+prometheus-client==0.26.0
+prometheus-fastapi-instrumentator==8.1.1
+opentelemetry-api==1.46.1
+opentelemetry-sdk==1.46.1
+opentelemetry-instrumentation-fastapi==0.67b1
+opentelemetry-exporter-otlp==1.46.1
 py-grpc-prometheus==0.8.0
 
 # Logging
-structlog==24.4.0
+structlog==26.1.0
 python-json-logger==3.2.1
 
 # Error Tracking
 sentry-sdk[fastapi]==2.18.0
 
 # Testing
-pytest==8.3.4
-pytest-asyncio==0.24.0
-pytest-cov==6.0.0
-pytest-mock==3.14.0
-httpx-mock==0.17.3
+pytest==9.2.0
+pytest-asyncio==1.5.0
+pytest-cov==7.1.0
+pytest-mock==3.17.0
 faker==33.1.0
 factory-boy==3.3.1
 locust==2.32.4
 
 # Code Quality
-black==24.10.0
+black==26.12.0
 flake8==7.1.1
 mypy==1.13.0
-pylint==3.3.2
+pylint==4.2.0
 isort==5.13.2
 pre-commit==4.0.1
 bandit==1.8.0
 
 # Infrastructure
 kubernetes==31.0.0
-terraform-py==0.3.1
-ansible==11.1.0
+python-terraform==0.10.1
+ansible==12.3.0
 
 # Cloud SDKs
-boto3==1.35.72
+boto3==1.45.0
 azure-mgmt-compute==33.0.0
-google-cloud-aiplatform==1.73.0
+google-cloud-aiplatform==2.12.0
 
 # Utilities
-python-dotenv==1.0.1
+python-dotenv==1.2.4
 click==8.1.8
-rich==13.9.4
+rich==14.3.4
 tqdm==4.67.1
-pyyaml==6.0.2
+pyyaml==6.0.5
 toml==0.10.2
 python-dateutil==2.9.0
 tzdata==2024.2
-requests==2.32.3
+requests==2.34.2
 
 # LLM APIs
-openai==1.54.5
+openai==2.54.0
 anthropic==0.39.0
 cohere==5.11.4
 
 # Document Processing
 pytesseract==0.3.13
-PDF2Text==1.3.0
 python-docx==1.1.2
 
 # Time Series
@@ -147,3 +145,7 @@ statsmodels==0.14.4
 
 # Graph Databases
 neo4j==5.26.0
+
+# Security floors for transitive dependencies (high-severity advisories)
+soupsieve==4.1.5
+virtualenv==21.18.1
