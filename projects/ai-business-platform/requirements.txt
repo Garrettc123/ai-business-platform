@@ -26,7 +26,7 @@ pandas==2.2.3
 numpy==2.4.6
 polars==1.14.0
 pyarrow==26.0.1
-dask[complete]==2024.11.2
+dask[complete]==2026.11.0
 
 # Data Orchestration
 apache-airflow==3.4.1
@@ -92,10 +92,10 @@ python-json-logger==3.2.1
 sentry-sdk[fastapi]==2.18.0
 
 # Testing
-pytest==8.3.4
-pytest-asyncio==0.24.0
-pytest-cov==6.0.0
-pytest-mock==3.14.0
+pytest==9.2.0
+pytest-asyncio==1.5.0
+pytest-cov==7.1.0
+pytest-mock==3.17.0
 faker==33.1.0
 factory-boy==3.3.1
 locust==2.32.4
@@ -104,7 +104,7 @@ locust==2.32.4
 black==26.12.0
 flake8==7.1.1
 mypy==1.13.0
-pylint==3.3.2
+pylint==4.2.0
 isort==5.13.2
 pre-commit==4.0.1
 bandit==1.8.0
@@ -112,7 +112,7 @@ bandit==1.8.0
 # Infrastructure
 kubernetes==31.0.0
 python-terraform==0.10.1
-ansible==11.1.0
+ansible==12.3.0
 
 # Cloud SDKs
 boto3==1.45.0

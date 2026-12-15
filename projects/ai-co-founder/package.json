@@ -86,5 +86,10 @@
     "typescript-eslint": "^8.38.0",
     "vite": "^7.3.8",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "@tailwindcss/typography": {
+      "postcss-selector-parser": "^6.1.5"
+    }
   }
 }
