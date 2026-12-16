@@ -1,0 +1,22 @@
+Example Electric LLC
+A/R Aging Detail
+As of January 7, 2027
+
+,Date,Transaction Type,Num,Customer Full Name,Due Date,Amount,Open Balance
+Current,,,,,,,
+,12/20/2026,Invoice,1053,Demo Construction:Pecan Plaza,01/04/2027,780.00,780.00
+,12/22/2026,Credit Memo,CM-12,Demo Construction:Pecan Plaza,12/22/2026,-120.00,-120.00
+Total for Current,,,,,,,660.00
+1 - 30 days past due,,,,,,,
+,12/02/2026,Invoice,1050,Demo Construction:Pecan Plaza,01/01/2027,"1,640.00","1,640.00"
+,11/05/2026,Invoice,1044,Example Builders:Elm St Retail,12/05/2026,"4,200.00","4,200.00"
+Total for 1 - 30 days past due,,,,,,,"5,840.00"
+31 - 60 days past due,,,,,,,
+61 - 90 days past due,,,,,,,
+,10/08/2026,Invoice,1031,Example Builders:Elm St Retail,11/07/2026,"3,180.00","3,180.00"
+,10/02/2026,Invoice,1029,Sample General Contractors:Warehouse 9,11/01/2026,950.00,950.00
+Total for 61 - 90 days past due,,,,,,,"4,130.00"
+91 and over,,,,,,,
+,09/03/2026,Invoice,1017,Sample General Contractors:Warehouse 9,10/03/2026,"2,300.00","2,300.00"
+Total for 91 and over,,,,,,,"2,300.00"
+TOTAL,,,,,,,"12,930.00"

@@ -1,0 +1,161 @@
+# Governance
+
+The rules Garcar Enterprise runs by. For each rule, this document names the code that enforces it
+and the test that proves it. Where people enforce a rule and software can't, it says so, and the
+procedure is in [docs/OPERATIONS.md](../docs/OPERATIONS.md).
+
+Code references are to `projects/revenue-proof-os/revenue_os/`. Tests are in `tests/`, and all of
+them run in CI on every push.
+
+## The revenue contract
+
+The monorepo's revenue contract ([GARCAR_REVENUE_SYSTEM.md](../GARCAR_REVENUE_SYSTEM.md)) sets
+four rules. This is how each one is held:
+
+| Contract rule | How it is held |
+|---|---|
+| External outbound: approval required | The software has no way to send anything (no network, mail or process code). Every outward step is a proposal a person approves by the content's sha256, then carries out |
+| Payment creation: explicit request required | The software creates no payments. The $97 request is a COMMERCIAL proposal a person approves and sends. The payment link is a runtime setting |
+| Claims require evidence | Claims rules on every generated message, evidence gates in the memorandum, and `revenue-os check` for messages a person writes |
+| No test payments, fabricated metrics or customers, bulk spam, or secrets in source control | No payment code. The examples are synthetic. The memorandum states nothing without evidence. Prospecting is capped at 20 a day. The payment link and `secret.key` live only in the workspace |
+
+## 1. What the software may do
+
+| Rule | Code | Tests |
+|---|---|---|
+| The software may only observe, analyze and draft. Internal writes, external writes, commercial steps and money need a person; prohibited actions are refused | `standards.py` `ActionClass`; `approvals.py` `ApprovalQueue.propose` refuses classes the software may do itself, and blocks prohibited ones | `test_governance.py::test_action_classes`, `test_blocked_prohibited_and_expired` |
+| The software has no way to send, call, text, charge or file. It imports only an allow-list of standard-library modules, none for network, mail or processes, and starts no process | Whole package | `test_governance.py::test_the_software_has_no_way_to_send` |
+
+## 2. Approval
+
+| Rule | Code | Tests |
+|---|---|---|
+| An approval names the sha256 of the exact content read. Different content needs a new approval | `approvals.py` `payload_hash`, `ApprovalQueue.approve` | `test_governance.py::test_approval_is_bound_to_the_exact_content`; `test_engine.py::test_approval_is_bound_to_the_content_read`; `test_cli_round_trip` (a wrong hash exits 2) |
+| A proposal with a violation is blocked and can't be approved. Fixing it means a new run | `ApprovalQueue.propose`, `_require` | `test_governance.py::test_blocked_prohibited_and_expired`; `test_engine.py::test_blocked_proposal_cannot_be_approved` |
+| A proposal expires after 7 days | `ApprovalQueue._require`, `expire` | `test_governance.py::test_blocked_prohibited_and_expired` |
+| A rerun with different content supersedes the pending or blocked proposal of the same kind. A rerun with the same content adds nothing | `engine.py` `_propose`; `ApprovalQueue.supersede` | `test_engine.py::test_lien_scope_gate_and_supersede` |
+| The software never carries out an approved action. A person does, then records it with `executed` | `ApprovalQueue.executed`; `engine.py` `mark_executed` | `test_engine.py::test_approval_is_bound_to_the_content_read`, `test_cli_round_trip` |
+| The first-pass approval rate is measured, not estimated | `engine.py` `first_pass`, shown by `status` | `test_engine.py::test_first_pass_approvals_are_counted` |
+
+## 3. Claims and outreach
+
+The claims rules are in `standards.py` `RULES` and `check_claims`. They apply in three places:
+
+- **Generated messages.** Every cover note and payment request is checked at every run, in
+  `engine.py` `_proposals`. A violation blocks the proposal.
+- **Fixed templates.** The five chase messages, the missed-call caveats, and the lien disclaimer
+  and scope are held to the rules by a test.
+- **Messages a person writes.** `revenue-os check` applies the same rules (`engine.py`
+  `check_message`).
+
+| Rule | Tests |
+|---|---|
+| No guarantees, promises of results, accusations, invented urgency, testimonials, legal conclusions or threats | `test_governance.py::test_each_claim_rule_fires`, `test_honest_caveats_pass` |
+| No ROI figure without a direct cost above zero, and none below attribution tier 2 | `test_governance.py::test_each_claim_rule_fires`, `test_roi_needs_a_cost_and_attribution_tier_2` |
+| No profit figure without margin evidence. No causal language ("incremental") below attribution tier 2. No "verified" without verified evidence. No public claim without the client's permission and a reviewer's approval | `test_governance.py::test_each_claim_rule_fires`, `test_evidence_unlocks_claims` |
+| No unfilled placeholder in anything about to be sent. A payment request stays blocked until a payment link is set | `standards.py` `unfilled`; `test_governance.py::test_outreach_integrity`; `test_engine.py::test_missed_calls_example` |
+| Every generated cover note passes the rules, in all nine variants | `test_engine.py::test_cover_notes_pass_the_outreach_rules` |
+| Every fixed template passes the rules | `test_engine.py::test_every_static_text_passes_the_claims_rules` |
+| Prospecting names the sender, offers a plain way to decline, and quotes no earnings or recovery figure. It never goes to someone who opted out or bounced. At most 20 pass a day, counted from the audit log | `standards.py` `check_outreach`; `engine.py` `check_message`. Tests: `test_governance.py::test_outreach_integrity`; `test_engine.py::test_prospecting_messages_are_checked_and_limited_per_day` |
+
+**Why ROI needs tier 2.** ROI says the program caused the return. Below attribution tier 2,
+revenue is only recorded on records the program touched; nothing compares it with a documented
+baseline. So below tier 2:
+
+- the memorandum states net contribution, when cost and margin evidence exist;
+- it refuses an ROI figure;
+- the claims rules refuse ROI language in any message.
+
+## 4. Evidence and the memorandum
+
+| Rule | Code | Tests |
+|---|---|---|
+| Every finding cites the file and row it came from | `evidence.py` `SourceRef`; each offer engine | `test_missed_calls.py::test_findings_point_at_the_rows_and_never_claim_more_than_the_log`; `test_lien_parity.py::test_every_invoice_points_back_to_its_row`; `test_lead_review.py::test_lines_point_at_the_physical_file_lines` |
+| An outcome needs a reference to where it is recorded. Paid or recovered needs an amount. Reconciled or verified revenue must name a payment record. One outcome per finding | `outcomes.py` `Ledger.record` | `test_governance.py::test_outcomes_and_the_memorandum`; `test_engine.py::test_learner_trains_once_per_finding` |
+| Gross profit needs a margin with evidence. Net contribution and ROI need a direct cost above zero. ROI also needs attribution tier 2. "Verified" needs every revenue outcome verified | `Ledger.memorandum` | `test_governance.py::test_outcomes_and_the_memorandum` |
+| Public use needs the client's permission and a reviewer's approval | `Ledger.memorandum`; `cli.py` `cmd_memo` | `test_governance.py::test_outcomes_and_the_memorandum`; `test_engine.py::test_cli_round_trip` (`memo --public` exits 3) |
+| Assumptions are stated, never hidden: Net 30 assumed, a work month taken from an invoice date, a status read from call length | Offer engines; `engine.py` `_checks` | `test_engine.py::test_receivables_example`; `test_missed_calls.py::test_status_read_from_duration_is_marked` |
+| A list never claims more than it shows: "no call back in this log", "cannot tell from this list" | `offers/missed_calls.py`, `offers/lead_review.py` | `test_missed_calls.py::test_findings_point_at_the_rows_and_never_claim_more_than_the_log`; `test_lead_review.py::test_review_marks_only_what_the_list_shows`, `test_no_age_or_speed_flags_without_the_teams_own_numbers` |
+
+## 5. Client data
+
+| Rule | Code | Tests |
+|---|---|---|
+| Raw client files and deliverables are deleted 7 days after receipt. Delivery never extends that | `outcomes.py` `Ledger.delivered`, `Ledger.purge`; `engine.py` `purge` (every `run` purges first) | `test_engine.py::test_raw_files_are_deleted_after_seven_days`, `test_approval_is_bound_to_the_content_read` |
+| The purge deletes only inside the workspace's engagements folder | `Ledger.purge` | `test_governance.py::test_purge_deletes_only_inside_the_engagements_folder` |
+| Memory holds keyed pseudonyms (HMAC-SHA256 with the workspace key), never raw phone numbers, names or companies | `rhns/store.py` `pseudonym`; `engine.py` `Workspace.pseudo` | `test_engine.py::test_no_raw_customer_identifiers_in_memory` |
+| Memory is per client: one client's records never inform another's | The client is part of every pseudonym | `test_engine.py::test_memory_is_per_client`, `test_same_client_is_remembered_next_week` |
+| The workspace, its key and every engagement folder are owner-only | `engine.py` `Workspace`, `run`; `rhns/store.py` `workspace_secret` | `test_engine.py::test_the_workspace_is_owner_only` |
+| The payment link is a runtime setting, a single https address, and never in source | `engine.py` `Workspace.set_setting` | `test_engine.py::test_payment_link_setting`, `test_cli_round_trip` |
+| The message check stores only the message's sha256 and the rule names, never the text or the recipient | `engine.py` `check_message` | `test_engine.py::test_prospecting_messages_are_checked_and_limited_per_day` |
+
+## 6. Decisions and the learned layer
+
+| Rule | Code | Tests |
+|---|---|---|
+| Decisions come from explicit per-offer rules, and every decision lists the rules that made it | `engine.py` `base_decision`, `decide` | `test_engine.py::test_missed_calls_example`, `test_lead_review_example`, `test_lien_scope_gate_and_supersede`, `test_receivables_example` |
+| A subject the client marked spam or not a job is skipped next time | `engine.py` `decide` (memory) | `test_engine.py::test_spam_outcome_skips_the_subject_next_time` |
+| The learned layer changes nothing until it has 20 positive and 50 negative outcomes. After that it can only move a RECOVER_NOW to a person. It never raises a finding | `rhns/learner.py` `OnlineLogit.mature`; `engine.py` `Inquiry._estimate`, `decide` | `test_engine.py::test_the_learned_layer_only_adds_doubt_once_mature` |
+| Each finding trains the learned layer once, on its first final outcome | `rhns/learner.py` `ModelStore.claim`; `engine.py` `record_outcome` | `test_engine.py::test_learner_trains_once_per_finding` |
+| Every decision carries its checks and its main doubt, so a person sees why | `engine.py` `_checks`; `rhns/deliberation.py` | `test_engine.py::test_receivables_example`, `test_lien_scope_gate_and_supersede` |
+
+## 7. Lien work and the legal line
+
+| Rule | Code | Tests |
+|---|---|---|
+| The dates match the published tool exactly | `offers/lien_notices.py` | `test_lien_parity.py` (every test) |
+| Delivery is blocked until the client confirms the scope: private commercial work, hired by a contractor, prime contract signed in 2022 or later | `engine.py` `_proposals`, `base_decision` | `test_engine.py::test_lien_scope_gate_and_supersede` |
+| A date that has passed is never guessed around. It goes to a person with "ask a construction attorney" | `engine.py` `base_decision`, `_checks`, `decide` | `test_engine.py::test_lien_scope_gate_and_supersede`, `test_receivables_links_to_lien_deadline_for_the_same_job` |
+| Retainage is flagged as having its own notice rules | `engine.py` `decide` | `test_engine.py::test_receivables_links_to_lien_deadline_for_the_same_job` |
+| No legal conclusions in any text | `standards.py` `legal_conclusion` rule | `test_governance.py::test_each_claim_rule_fires` |
+
+## 8. Inputs and outputs
+
+| Rule | Code | Tests |
+|---|---|---|
+| A client file over 10 MB is refused. A run with an unknown offer, a missing file, no client name or an unknown time zone is refused | `tables.py`; `engine.py` `read_text`, `run` | `test_engine.py::test_a_file_over_ten_megabytes_is_refused`, `test_bad_runs_are_refused` |
+| A spreadsheet cell can't start a formula | `render.py` `_safe_cell` | `test_engine.py::test_csv_cells_cannot_start_a_formula` |
+| Client text is escaped in every HTML deliverable | `render.py` `esc` | `test_engine.py::test_html_escapes_client_text` |
+| A file without the columns an offer needs is refused, not guessed at | Offer engines | `test_missed_calls.py::test_a_log_without_the_needed_columns_is_refused`; `test_receivables.py::test_a_list_without_invoice_columns_is_refused` |
+| The lead review covers 50 records unless a person chooses which | `offers/lead_review.py` `review` | `test_lead_review.py::test_scope_is_fifty_records_unless_a_person_chooses` |
+
+## 9. The audit chain
+
+| Rule | Code | Tests |
+|---|---|---|
+| These go into a hash-chained, append-only log: every proposal, approval, rejection, execution, outcome, change of terms and message check | `approvals.py` `AuditLog` | `test_governance.py::test_the_audit_chain_detects_tampering` |
+| A broken chain stops work: `audit` exits 4 | `cli.py` `cmd_audit` | `test_governance.py::test_the_audit_chain_detects_tampering` |
+
+## 10. What people enforce
+
+Software can't hold these. The founder does, by the procedures in
+[docs/OPERATIONS.md](../docs/OPERATIONS.md).
+
+- **Sending.** A person sends every approved message from their own account, and marks it
+  executed.
+- **Copies outside the workspace.** The purge covers the workspace only. The client's file in
+  email, transfers, downloads and screenshots, and delivered files in sent mail, are deleted on the
+  same 7-day schedule by hand.
+- **Scope confirmations.** The written confirmation for lien work is collected before
+  `--scope-confirmed` is used.
+- **Opt-outs.** The software keeps no list of prospects. The founder keeps a do-not-contact list
+  and passes `--opted-out` or `--bounced` to `check`.
+- **The second reviewer.** `memo --public` needs the reviewer-approved flag. The software can't
+  tell who set it. Until there is a second person, nothing is published as a case study.
+- **Self-serve buyers.** Never ask them for their invoices; the lien tool promises they stay in the
+  browser.
+- **Backups.** The database and `secret.key` are backed up together, and restores are tested.
+- **Offer pages.** The published pages and this repository must agree. When an offer changes, the
+  page, [OFFERS.md](OFFERS.md) and the code change together.
+
+## Changing a rule
+
+A rule changes in one commit, with three parts:
+
+- the code;
+- a test that fails without the change;
+- the matching line in this document.
+
+The claims rules are never loosened to let a particular message pass. Rewrite the message instead.
+A rule that outcomes contradict (`revenue-os status`, "rules to review") is looked at with its
+evidence before anything changes.

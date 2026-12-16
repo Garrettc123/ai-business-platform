@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "garcar-revenue-proof-os"
+version = "1.0.0"
+description = "Garcar Revenue Proof OS: the RHNS back office for Garcar Enterprise's offers"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.scripts]
+revenue-os = "revenue_os.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["revenue_os*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

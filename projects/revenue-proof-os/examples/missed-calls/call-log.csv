@@ -1,0 +1,19 @@
+Call Log Report
+"Dec 28, 2026 - Jan 6, 2027"
+Type,Phone Number,Name,Date,Time,Action,Action Result,Direction,Duration
+Voice,(817) 555-0142,,Mon 12/28/2026,10:14 AM,Phone Call,Missed,Incoming,0:00:00
+Voice,(817) 555-0142,,Mon 12/28/2026,11:02 AM,Phone Call,Voicemail,Incoming,0:00:40
+Voice,(817) 555-0142,,Tue 12/29/2026,8:30 AM,Phone Call,Missed,Incoming,0:00:00
+Voice,(817) 555-0177,,Wed 12/30/2026,4:52 PM,Phone Call,Missed,Incoming,0:00:00
+Voice,(817) 555-0177,,Thu 12/31/2026,9:00 AM,Phone Call,Missed,Incoming,0:00:00
+Voice,(682) 555-0119,,Sat 01/02/2027,8:31 AM,Phone Call,No Answer,Incoming,0:00:00
+Voice,(817) 555-0163,,Mon 01/04/2027,1:05 PM,Phone Call,Missed,Incoming,0:00:00
+Voice,(817) 555-0163,,Mon 01/04/2027,3:05 PM,Phone Call,Call connected,Outgoing,0:02:10
+Voice,(214) 555-0101,,Mon 01/04/2027,3:30 PM,Phone Call,Accepted,Incoming,0:05:00
+Voice,(214) 555-0188,,Tue 01/05/2027,9:15 AM,Phone Call,Missed,Incoming,0:00:00
+Voice,(214) 555-0188,,Tue 01/05/2027,9:40 AM,Phone Call,Accepted,Incoming,0:03:00
+Voice,Anonymous,,Tue 01/05/2027,7:00 PM,Phone Call,Missed,Incoming,0:00:00
+Voice,(940) 555-0123,,Wed 01/06/2027,10:00 AM,Phone Call,Missed,Incoming,0:00:00
+Voice,(940) 555-0123,,Wed 01/06/2027,10:00 AM,Phone Call,Call connected,Outgoing,0:01:00
+Voice,8.17555E+09,,Wed 01/06/2027,2:00 PM,Phone Call,Missed,Incoming,0:00:00
+Voice,(469) 555-0134,,Wed 01/06/2027,8:12 PM,Phone Call,Missed,Incoming,0:00:00

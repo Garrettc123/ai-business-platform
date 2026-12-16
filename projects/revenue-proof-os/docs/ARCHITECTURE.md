@@ -1,0 +1,190 @@
+# Architecture
+
+Revenue Proof OS turns one client file into a deliverable, a set of ranked decisions and a set of
+proposals for a person to approve. It is organized on RHNS: **R**eason, **H**armony,
+**N**avigation, **S**tandards and **F**eedback. It runs locally, uses only the Python standard
+library, and keeps everything in one workspace folder.
+
+## The operating model
+
+```
+source event ─► evidence ─► analysis ─► proposal ─► approval ─► a person acts ─► observed outcome ─► evidence memorandum
+ (client file)   (row refs)  (findings,   (queue)    (by sha256)  (outside the     (outcome ledger)    (what may be claimed)
+                              decisions)                           software)
+```
+
+Every arrow that leaves the machine passes through a person. The software has no network code,
+no email or SMS client, and no payment API.
+
+## The engagement cycle (`engine.py`)
+
+| Step | Layer | What happens |
+|---|---|---|
+| perceive | REASON | The offer engine reads the file and returns findings, each with row-level evidence and an evidence level |
+| navigate | NAVIGATION | A best-first search spends a step budget examining findings: `memory` (earlier outcomes for the subject), `relate` (the client's other engagements), `estimate` (the learned layer) |
+| decide | REASON | Production rules per offer give RECOVER_NOW, NEEDS_HUMAN, WATCH or SKIP, adjusted by memory, relations and the estimate |
+| check | STANDARDS | Explicit checks: deadline, scope, data quality, terms, evidence level, memory, relations, the learned estimate |
+| deliberate | STANDARDS | Each decision carries its checks, its main doubt (the first doubtful check) and what evidence would change it |
+| remember | HARMONY | Subjects become keyed pseudonyms in the knowledge graph, with facts that expire |
+| act | STANDARDS | Client deliverables are written to `out/`; anything that leaves the building becomes a proposal |
+| reflect | FEEDBACK | One episode per run, drift against earlier runs of the same offer, rule statistics |
+
+### Decisions
+
+| Decision | Meaning |
+|---|---|
+| RECOVER_NOW | Act on this first: money or a customer is waiting, and nothing in the checks argues against it |
+| NEEDS_HUMAN | A person decides: a passed deadline, an unconfirmed scope, an assumed date, a final notice, an unreadable record, or a mature model's doubt |
+| WATCH | Real, but not first: below the top of the list, or a notice that is not due yet |
+| SKIP | Recorded before as spam or not a job; left on the client's list, not worked again |
+
+Decision rules by offer (`base_decision`):
+
+- **Missed calls**: no call back in the log → RECOVER_NOW; two calls in the same minute → NEEDS_HUMAN.
+- **Lead review**: unreadable date → NEEDS_HUMAN; priority 3 or more → RECOVER_NOW; else WATCH.
+- **Lien notices**: scope not confirmed → NEEDS_HUMAN; notice due within 10 days → RECOVER_NOW;
+  mail-by date passed or the notice date passed → NEEDS_HUMAN; later → WATCH.
+- **Receivables**: outside the top ten → WATCH; final-notice tier → NEEDS_HUMAN; Net 30 assumed on
+  an invoice under 31 days late → NEEDS_HUMAN; else RECOVER_NOW.
+
+Then memory and relations adjust them. A subject recorded as spam or not a job → SKIP. One recorded
+as already handled moves from RECOVER_NOW to WATCH. A receivables job with a lien notice still to
+mail moves from WATCH to RECOVER_NOW, because chasing the invoice and mailing the notice are one
+conversation. A mature model's estimate under 0.15 moves a decision to NEEDS_HUMAN.
+
+### HARMONY: one client, several offers
+
+Findings from different offers meet on shared pseudonymous subjects (customer, job, invoice, phone,
+email). Examples the tests pin down:
+
+- A receivables invoice on a job whose lien notice is due gets "This job also has a lien notice to
+  mail by January 15, 2027".
+- An invoice whose own notice date passed gets "This invoice's own lien notice date passed on
+  December 15, 2026 … This job's next notice, due January 15, 2027, leaves it out."
+- Retainage is linked without a date, because retainage notices follow their own rules.
+
+## Memory (`rhns/`)
+
+| Module | Memory | Holds |
+|---|---|---|
+| `store.py` | Storage | One SQLite file per workspace; a random per-workspace secret for pseudonyms |
+| `graph.py` | Declarative | Pseudonymous subjects, links between them, and facts with expiry: findings (180 days), outcomes (365 days), lien mail-by dates (until the date) |
+| `episodes.py` | Episodic | One record per engagement run: counts only, for drift |
+| `procedural.py` | Procedural | How often each rule fired, and how often outcomes confirmed or contradicted it |
+| `learner.py` | Learned | An online logistic model per offer over hashed features (2^16) |
+| `search.py` | Working | Best-first search with a step budget and a cap on findings started |
+| `deliberation.py` | Deliberative | Checks, the main doubt and what would change it |
+
+**Pseudonyms.** A subject id is `HMAC-SHA256(workspace secret, kind + client + value)`, cut to 20 hex
+digits. The client name is part of the value, so the same phone number at two clients becomes two
+unrelated subjects. One client's history never informs another's. Raw phone numbers, names and
+email addresses never enter the memory tables. A test scans them for the example identifiers.
+
+**The learned layer.** It trains once per finding, on the first terminal outcome (paid, recovered,
+booked; or already handled, not a job, spam, lost, written off). It stays report-only until it has
+20 positive and 50 negative outcomes. After that it may only add doubt: an estimate under 0.15
+sends a decision to a person. It never upgrades a decision and never skips one.
+
+## Standards (`standards.py`, `approvals.py`)
+
+**Action classes.** The software may observe, analyze and draft on its own. Internal writes,
+external writes, commercial actions and anything touching money need a person's approval.
+Prohibited actions are refused.
+
+**Claims rules.** These run on every cover note and payment request, at every run. A test holds
+the fixed templates to them: the five chase messages, the missed-call caveats, and the lien
+disclaimer and scope. `revenue-os check` applies them to any message a person writes.
+
+- No guarantees.
+- No promises of results.
+- No accusations ("nobody called").
+- No invented urgency.
+- No testimonials.
+- No legal conclusions.
+- No threats.
+- No unfilled placeholders in anything about to be sent.
+- No ROI without a direct cost above zero, and none below attribution tier 2.
+- No profit figure without margin evidence.
+- No causal language below attribution tier 2.
+- No "verified" without verified evidence.
+- No public use without the client's permission and a reviewer's approval.
+
+**Outreach rules.** A prospecting message has to:
+
+- name its sender;
+- offer a plain way to decline;
+- quote no earnings or recovery figure;
+- go to no one who opted out or bounced.
+
+`revenue-os check --purpose prospecting` counts the day's passing messages from the audit log and
+refuses the 21st. Each check is logged under the message's sha256. Neither the text nor the
+recipient is stored.
+
+**The approval queue.** A proposal stores its payload and the payload's sha256. Approval must quote
+that hash, so a person approves exactly what they read. A blocked proposal, one with a violation,
+cannot be approved; fixing it means running the engagement again. A rerun with different content
+supersedes the earlier pending or blocked proposal of the same kind. A rerun with the same content
+adds nothing. Proposals expire after 7 days.
+
+**The audit log.** Every proposal, approval, rejection, execution, outcome and change of terms is
+appended to a hash-chained log. `revenue-os audit` verifies the chain and exits 4 if it is broken.
+
+## Feedback (`outcomes.py`)
+
+The ledger keeps engagements, their terms and their outcomes. Evidence has five levels:
+
+| Level | Meaning |
+|---|---|
+| estimated | Inferred, e.g. Net 30 assumed or the work month taken from the invoice date |
+| observed | Read directly from the client's records |
+| traceable | Linked to an approved action on the same record |
+| reconciled | Matched to a payment record |
+| verified | Independently confirmed |
+
+The **Profit and ROI Evidence Memorandum** states only what the evidence supports:
+
+- Revenue is the sum of recorded `paid` and `recovered` outcomes. It is labeled "not attributed"
+  below tier 2.
+- Gross profit is revenue × margin, stated only with margin evidence.
+- Net contribution is gross profit − direct program cost, stated only with a direct cost above zero.
+- ROI is net contribution ÷ direct cost × 100. It needs a direct cost above zero and attribution
+  tier 2 or higher: a documented baseline or a randomized holdout.
+- "Verified" needs verified evidence on every revenue outcome.
+- Public use needs the client's permission and a reviewer's approval. `memo --public` exits 3
+  otherwise.
+
+**Retention.** Raw client files and deliverables are deleted 7 days after the file was received.
+Delivery never extends that. The memory keeps counts, pseudonyms and facts with their own expiry.
+`run` purges before it starts, so a workspace that is used stays clean. `revenue-os purge` does it
+on demand.
+
+## Offer engines (`offers/`)
+
+Two engines are ports of browser tools published on the business website. One is the lien notice
+calendar (`lien_notices.py`, from lien-notice-core.mjs). The other is the free lead-list preview
+inside `lead_review.py` (from callback-preview-core.mjs). Golden vectors produced by running those
+JavaScript modules are checked against the Python ports (`tests/test_lien_parity.py`,
+`tests/test_lead_review.py`, `tests/golden/`), so the customer's browser and the back office
+compute the same dates and counts. The missed-call engine follows the method its offer page
+states. The receivables engine follows the method the $19 tracker's page describes. It has not been
+checked cell by cell against the spreadsheet. Inputs are the files clients actually export: RingCentral and other
+phone-system logs, CRM lead exports, QuickBooks A/R Aging Detail and open-invoice lists. Each input
+is read with a 10 MB limit, with UTF-16, UTF-8 and Windows-1252 fallbacks.
+
+## Workspace layout
+
+```
+$REVENUE_OS_HOME/                 owner-only (0700)
+  revenue_os.db                   ledger, queue, audit log, memory, models, settings
+  secret.key                      pseudonym key, owner-only (never leaves the machine; back it up with the database)
+  queue.html                      the approval queue as a page
+  engagements/<ENGAGEMENT-ID>/
+    input/                        a copy of the client's file (deleted after 7 days)
+    out/                          the client deliverables (deleted after 7 days)
+    report.json                   findings, decisions, checks, proposals
+    founder-brief.md              decisions, main doubts and cross-offer links for the founder
+```
+
+Engagement ids are `CODE-YYYYMMDD-XXXXXX`: the offer code, the client's local date, and a hash of
+the client and the input file. Running the same file again on the same day updates the same
+engagement.

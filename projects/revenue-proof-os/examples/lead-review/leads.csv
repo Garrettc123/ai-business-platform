@@ -1,0 +1,13 @@
+Name,Phone,Email,Source,Stage,Assigned To,Created,Next Step,First Contact At,Last Contacted
+Avery Example,(817) 555-0110,avery@example.com,Zillow,New,,2027-01-06 21:12,,,
+Jordan Sample,(817) 555-0111,jordan@example.com,Website,Active,Agent Riley,2026-12-28 14:03,Send listings,2026-12-28 14:09,2027-01-04 10:00
+Casey Placeholder,(682) 555-0112,casey@example.com,Zillow,New,Agent Riley,2026-12-30 09:40,,2026-12-30 11:25,2026-12-30 11:25
+Morgan Demo,(214) 555-0113,morgan@example.com,Open house,Active,Agent Casey,2027-01-02 13:15,Call back Friday,2027-01-02 13:20,2027-01-05 16:30
+Taylor Example,(469) 555-0114,taylor@example.com,Realtor.com,New,,2026-12-21 10:02,,,
+Riley Sample,(817) 555-0115,riley@example.com,Website,Closed,Agent Casey,2026-12-14 08:45,,2026-12-14 08:51,2026-12-20 12:00
+Quinn Demo,(940) 555-0116,quinn@example.com,Zillow,Active,Agent Riley,2027-01-05 18:20,Showing Saturday,2027-01-05 18:31,2027-01-06 09:10
+Jamie Placeholder,(817) 555-0117,jamie@example.com,Facebook,New,Agent Casey,2027-01-06 07:55,,,
+Drew Example,(214) 555-0118,drew@example.com,Website,Lost,Agent Riley,2026-12-11 15:30,,2026-12-11 17:02,2026-12-15 09:00
+Sam Sample,(682) 555-0119,sam@example.com,Zillow,Active,Agent Casey,2026-12-26 19:44,Send comps,2026-12-27 08:05,2026-12-27 08:05
+Alex Demo,(469) 555-0120,alex@example.com,Realtor.com,New,Agent Riley,Jan 32 2027,,,
+Robin Example,(817) 555-0121,robin@example.com,Open house,Active,Agent Casey,2027-01-03 11:00,Pre-approval check,2027-01-03 11:04,2027-01-06 14:40

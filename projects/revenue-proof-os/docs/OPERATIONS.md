@@ -1,0 +1,205 @@
+# Operating procedures
+
+How Garcar Enterprise runs an engagement from the client's file to the evidence memorandum. The
+software prepares every step; a person performs every step that leaves the building.
+
+## 1. Set up once
+
+```bash
+pip install -e projects/revenue-proof-os        # provides the revenue-os command
+revenue-os settings --business-name "Garcar Enterprise" --sender "YOUR NAME"
+revenue-os settings --payment-link-missed-calls "https://..."   # the live $97 link; never commit it
+revenue-os status
+```
+
+- Keep the workspace (`~/.garcar-revenue-os` or `$REVENUE_OS_HOME`) on an encrypted disk. It holds
+  client files for up to 7 days.
+- Back up `revenue_os.db` and `secret.key` **together**. Without the key, memory cannot recognize
+  earlier subjects. Never put either file in a repository or a shared folder.
+- The payment link is a runtime setting. It must never appear in source control, documents or
+  examples.
+
+## 2. Take in a file
+
+Ask the client for the export each offer reads. One file per engagement.
+
+| Offer | Ask for |
+|---|---|
+| Missed-call list | The last 30 days of the call log, incoming and outgoing calls, with date, time, number and result. An export if the phone system has one; screenshots otherwise. Type screenshots into a CSV with those four columns and check every row against the screenshot before running |
+| Lead Follow-Up Review | One recent list from one lead source (usually the last 30 days) as CSV: name, contact, created date, owner, status, first response, next step. Up to 50 records are reviewed. Confirm the scope first. Take the file only by the secure transfer arranged after intake or payment, never by email |
+| Texas lien notice dates (done for you, only when the client asks) | QuickBooks A/R Aging Detail (or equivalent) with customer:job, invoice number, date and open balance. Plus the client's confirmation of the scope, below |
+| Get-Paid chase list (done for you, only when the client asks) | The open-invoice list: customer, job, invoice number, amount, invoice date, due date or terms, retainage |
+
+**Self-serve buyers.** The lien tool and the Get-Paid tracker run on the customer's own device.
+Never ask a self-serve buyer to send their invoices. The lien tool promises they stay in the
+browser. A lien deadline question can be answered from the work month alone.
+
+**Lien scope.** Before running with `--scope-confirmed`, get the client's written confirmation of
+three things: each job is private commercial work (not a home, a condo or a government job), a
+contractor hired them (they are not the original contractor), and the prime contract was signed in
+2022 or later. Without it, the delivery is blocked.
+
+## 3. Run
+
+```bash
+revenue-os run missed_calls  call-log.csv          --client "Client Name"
+revenue-os run lead_review   leads.csv             --client "Client Name" --stale-after-days 3 --response-target-minutes 15
+revenue-os run lien_notices  ar-aging-detail.csv   --client "Client Name" --scope-confirmed
+revenue-os run receivables   open-invoices.csv     --client "Client Name"
+```
+
+Use the client's business name the same way every time. Memory is keyed by it, so a different
+spelling starts a separate history. For a client outside Texas time, pass `--tz`, e.g.
+`--tz America/Denver`. For lead review, use the team's own limits: the review measures the team
+against its own targets, not ours.
+
+## 4. Review
+
+Open `engagements/<ID>/founder-brief.md`, then the deliverables in `out/`.
+
+1. Read every **NEEDS_HUMAN** row and its main doubt. Each one says what would settle it: "the
+   invoice's real due date", "call times with seconds", "a construction attorney's advice". Resolve
+   what you can with the client before sending.
+2. Read the **Linked** column. A note there means the client has another engagement touching the
+   same customer or job: an invoice to chase on a job whose lien notice is due, or a caller
+   recorded before as spam. Mention it to the client if it changes what they should do first.
+3. Open the HTML deliverable the client will see and read it as the client would.
+4. A **blocked** proposal lists why it is blocked. Fix the cause (confirm the lien scope, set the
+   payment link, fill a blank) and run again. The new run supersedes the blocked proposal.
+
+## 5. Approve and send
+
+```bash
+revenue-os queue show A-1234abcd                      # the exact message, file hashes and checks
+revenue-os queue approve A-1234abcd --by YOUR_NAME --sha256 <payload sha256 from queue show>
+```
+
+Then send it yourself, from your own email, with the files from `out/` attached, and record it:
+
+```bash
+revenue-os queue executed A-1234abcd --by YOUR_NAME --note "emailed 2027-01-07"
+```
+
+- Approve only what you read. If anything changes, run again and approve the new proposal.
+- Send to the client only. Client deliverables are never sent to the client's customers by us. The
+  message drafts in the Get-Paid list are for the client to send.
+- Proposals expire after 7 days. An expired proposal is run again, not revived.
+
+### The missed-call payment
+
+The missed-call list is paid after the client has seen it. Once the client confirms the list was
+useful, approve and send the payment request. If it wasn't useful, reject the request
+(`revenue-os queue reject ID --by YOUR_NAME --note "not useful"`). There is nothing to pay. The
+software creates no payment and never charges anyone. Never run a test payment against the live
+link.
+
+## 6. Record what happened
+
+When the client reports back, record each outcome against its finding:
+
+```bash
+revenue-os findings MC-20270107-ABC123                       # keys and decisions
+revenue-os outcome MC-20270107-ABC123 <key> booked   --by YOUR_NAME --evidence "client email 2027-01-09"
+revenue-os outcome GP-20270107-DEF456 <key> paid     --by YOUR_NAME --amount 2862 --evidence "payment record PR-0001"
+revenue-os outcome MC-20270107-ABC123 <key> spam     --by YOUR_NAME --evidence "client call notes 2027-01-08"
+```
+
+| Outcome | Use when |
+|---|---|
+| `paid`, `recovered` | Money was received. Needs `--amount` |
+| `booked` | A job or appointment was booked |
+| `already_handled` | The client had already dealt with it (contradicts the rule that flagged it) |
+| `no_answer` | Tried, no answer. Not final: record the final outcome later |
+| `not_a_job`, `spam` | Not a real customer. The subject is skipped in later engagements for this client |
+| `lost`, `written_off` | Gone to someone else, or written off |
+
+- `--evidence` is a **reference** to where the outcome is recorded: a payment ID, an invoice number,
+  an email date, a calendar entry. Never type a person's name, phone number or email into it.
+- Use `--level reconciled` only when the amount is matched to a payment record. Use
+  `--level verified` only when it is independently confirmed. Both require the evidence to name a
+  payment record.
+- Outcomes can be recorded after the raw files are deleted. The finding keys remain.
+
+## 7. Terms and the evidence memorandum
+
+```bash
+revenue-os terms MC-20270107-ABC123 --fee 97 --direct-cost 97 --margin 0.35 \
+    --margin-evidence "client job-costing report, 2026" --attribution-tier 1
+revenue-os memo MC-20270107-ABC123
+```
+
+- `--fee` is what the client paid us.
+- `--direct-cost` is the client's full direct cost of the program: our fee plus any other direct
+  cost they report.
+- `--margin` comes from the client's own records, and `--margin-evidence` says which records.
+  Without it, no profit figure is stated.
+- Attribution tiers:
+  - 0: outcomes are listed.
+  - 1: each outcome follows an approved action on the same record.
+  - 2: measured against a documented baseline.
+  - 3: measured against a randomized holdout.
+- Below tier 2 the memo states no ROI and no "incremental" revenue, only revenue on records the
+  program touched.
+- Public use, such as a case study, a website figure or a testimonial, needs the client's written
+  permission and a second person's review. Record both:
+  `revenue-os terms ID --client-permission yes --reviewer-approved yes`. Until then,
+  `revenue-os memo ID --public` refuses.
+
+## 8. Retention
+
+- Raw client files and deliverables are deleted 7 days after the file was received. The cover note
+  tells the client so.
+- Every `run` purges first. On days without a run, `revenue-os purge` does it. Schedule it daily on
+  the machine that holds the workspace.
+- The purge covers the workspace only. Delete the client's file everywhere else it landed: the
+  message or transfer it came by, the Downloads folder, any screenshots. Do the same for the
+  delivered files in sent mail, since they hold the client's rows too. Use the same 7-day schedule.
+  The missed-call page promises the log is deleted within 7 days of sending the list.
+- After the purge, `findings` shows each finding's key and decision as "(purged)". Counts, outcomes
+  and the audit log remain; they hold no customer rows.
+- A client asking for earlier deletion: delete `engagements/<ID>/` for each of their engagements,
+  then tell them what remains. That is the engagement record: their business name, counts,
+  proposals and outcomes, kept as our business records. Memory holds only keyed pseudonyms that
+  cannot be reversed without the workspace key.
+
+## 9. Weekly review
+
+```bash
+revenue-os status
+revenue-os audit
+```
+
+- **Audit chain** must say intact. If it is broken (`audit` exits 4), stop and find out why before
+  approving anything else.
+- **Rules to review** lists rules that outcomes contradict often, e.g. findings the client had
+  already handled. Look at why before changing anything. The rules are in `engine.py`
+  (`base_decision`) and changes go through tests.
+- **Drift** in a run's output compares this engagement with the client's earlier runs of the same
+  offer. A sudden change usually means a different export, not a different business.
+- **Learned layer** reports how many outcomes each offer has. It changes nothing until 20 positive
+  and 50 negative outcomes, and then only adds doubt.
+- **First-pass approvals** counts proposals approved as first proposed, against those rejected or
+  replaced by a rerun. A falling rate means the drafts need work, not faster approving.
+
+## 10. Prospecting
+
+```bash
+revenue-os check message.txt --purpose prospecting      # add --opted-out or --bounced if either is true
+```
+
+- Write each message yourself, to one business, and sign it exactly as `check` asks.
+- Send only what `check` passes, from your own email, one at a time. The check refuses the 21st
+  passing message of a day.
+- Keep a do-not-contact list outside this software. When someone declines or a message bounces, add
+  them that day and never write again. The software keeps no list of prospects.
+- No purchased lists, no bulk sending, no automated sequences.
+
+## 11. When something goes wrong
+
+| Situation | Do |
+|---|---|
+| A file won't read | `run` says why: size over 10 MB, no header row, no outgoing calls in a call log. Ask for the export again; the missed-call offer proposes the request message for you |
+| A deliverable went to the wrong person | Tell the client the same day. Record it in the proposal's note. Ask the recipient to delete it |
+| A number in a deliverable is wrong | Find the row in the client's file (each finding cites `file#Lrow`), correct the input with the client, run again, send the corrected version with a short note |
+| A lien date is past | Never guess. The finding is NEEDS_HUMAN and the deliverable says "Ask an attorney" |
+| The audit chain is broken | Stop approving. Restore the database from the last backup with its key, compare, and find the change |

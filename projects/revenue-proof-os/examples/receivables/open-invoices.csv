@@ -1,0 +1,11 @@
+Open Invoices
+As of January 7, 2027
+Customer,Job,Invoice #,Invoice Date,Due Date,Terms,Amount,Open Balance,Retainage,Retainage Release Date,Type
+Example Builders,Elm St Retail,1031,10/08/2026,11/07/2026,Net 30,"3,180.00","3,180.00",318.00,,Invoice
+Example Builders,Elm St Retail,1044,11/05/2026,12/05/2026,Net 30,"4,200.00","4,200.00",420.00,,Invoice
+Sample General Contractors,Warehouse 9,1029,10/02/2026,11/01/2026,Net 30,950.00,950.00,,,Invoice
+Sample General Contractors,Warehouse 9,1017,09/03/2026,10/03/2026,Net 30,"2,300.00","2,300.00",230.00,12/15/2026,Invoice
+Demo Construction,Pecan Plaza,1050,12/02/2026,,,"1,640.00","1,640.00",,,Invoice
+Demo Construction,Pecan Plaza,1053,12/20/2026,,Net 15,780.00,780.00,,,Invoice
+Demo Construction,Pecan Plaza,CM-12,12/22/2026,,,-120.00,-120.00,,,Credit Memo
+TOTAL,,,,,,,"12,930.00",,,

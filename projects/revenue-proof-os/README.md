@@ -1,0 +1,124 @@
+# Revenue Proof OS
+
+The back office for Garcar Enterprise (Texas). It takes the file a client sends (a call log, a lead
+export, an accounts-receivable report or an open-invoice list), produces the deliverable the client
+paid for, decides what deserves attention first, and records what happened afterwards, so every
+claim about results can be backed by evidence.
+
+**It never sends, calls, texts, charges or files anything.** It drafts, ranks and records. A person
+reads each proposal, approves the exact content by its hash, does the action themselves, and
+reports it back.
+
+It is built on RHNS (Reason, Harmony, Navigation, Standards, Feedback): a memory of earlier
+engagements, links between a client's offers, a budgeted evidence search, explicit checks on every
+decision, and a learned layer that may only add doubt once it has enough recorded outcomes. See
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## The four offers
+
+| Code | Offer | As published | Client sends | Client gets from this software |
+|---|---|---|---|---|
+| MC | Missed-call list | Done for you. $97, paid after the client sees the list | The last 30 days of their call log | Missed callers with no call back in the log, repeat callers first; calls to check |
+| LR | Lead Follow-Up Review | Done for you. $497 | One lead-source export, up to 50 records reviewed | Marked lead list, one-page count, written follow-up rules to finish |
+| LN | Texas lien notice dates | Self-serve browser tool: dates free, $79 to print the notices | A/R aging detail by job, only if they ask for it done for them | Mail-by date per job, notice drafts for jobs due within 10 days |
+| GP | Get-Paid chase list | Self-serve $19 spreadsheet tracker | Their open-invoice list, only if they ask for it done for them | Invoices to chase first, a message draft for each, from friendly to firm |
+
+MC and LR are services this software runs. LN and GP are sold as self-serve tools that run on the
+customer's own device. This software runs the lien tool's calendar rule and the tracker's chase
+method when a client asks for the work done for them, and links the results to the client's other
+engagements. No done-for-you price for LN or GP is published yet.
+
+Details, scope limits and delivery steps: [foundation/OFFERS.md](foundation/OFFERS.md).
+
+## Quick start
+
+Python 3.10 or later, standard library only.
+
+```bash
+cd projects/revenue-proof-os
+python -m revenue_os --help
+
+# Try every offer on the synthetic examples (see examples/README.md)
+export REVENUE_OS_HOME=/tmp/revenue-os-demo
+python -m revenue_os run receivables examples/receivables/open-invoices.csv --client "Example Electric LLC"
+python -m revenue_os queue list
+```
+
+Install it as a command with `pip install -e .`, which provides `revenue-os`.
+
+## A day's work
+
+```bash
+revenue-os settings --business-name "Garcar Enterprise" --sender "YOUR NAME"
+revenue-os run missed_calls call-log.csv --client "Client Name"   # deliverables + founder brief + proposals
+revenue-os queue show A-1234abcd                                   # read exactly what would go out
+revenue-os queue approve A-1234abcd --by YOUR_NAME --sha256 <hash> # approves that content only
+#   ...send it yourself...
+revenue-os queue executed A-1234abcd --by YOUR_NAME
+revenue-os outcome MC-20270107-ABC123 <finding-key> booked --by YOUR_NAME --evidence "calendar entry 2027-01-08"
+revenue-os memo MC-20270107-ABC123                                 # Profit and ROI Evidence Memorandum
+```
+
+The full procedures: [docs/OPERATIONS.md](docs/OPERATIONS.md).
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `run OFFER FILE --client NAME` | Run an engagement: deliverables in `out/`, `founder-brief.md`, `report.json`, proposals |
+| `findings ENGAGEMENT [--decision D]` | List findings with their decision and key |
+| `queue list / show / approve / reject / executed` | The approval queue; approval needs the payload's sha256 |
+| `outcome ENGAGEMENT KEY OUTCOME --by --evidence` | Record what happened; trains the learned layer once per finding |
+| `terms ENGAGEMENT --fee --direct-cost --margin --margin-evidence --attribution-tier` | Set what the memo may use |
+| `memo ENGAGEMENT [--public]` | The evidence memorandum; `--public` is refused (exit 3) without permission and review |
+| `settings` | Business name, sender, payment link (runtime only, never in source) |
+| `purge` | Delete raw client files past the 7-day retention, expired memory and stale proposals |
+| `check FILE --purpose P` | Hold a message you wrote to the claims and outreach rules (exit 1 if it fails). Prospecting stops at 20 passing messages a day |
+| `audit` | Verify the hash-chained audit log (exit 4 if broken) |
+| `status` | Workspace overview: engagements, queue, first-pass approvals, memory, learned layer, rules to review |
+
+Add `--json` before the command for machine-readable output. The workspace lives in `--home`,
+`$REVENUE_OS_HOME`, or `~/.garcar-revenue-os`, in that order; it is created with owner-only access.
+
+## Guarantees the code enforces
+
+- Nothing leaves the machine. Every outward action is a proposal a person approves and performs.
+- An approval names the sha256 of the exact content read; a changed proposal needs a new approval.
+- Claims are checked: no guarantees, invented urgency, accusations, legal conclusions, threats,
+  "verified" without verified evidence, ROI without a direct cost or below attribution tier 2,
+  profit without margin evidence, causal language below attribution tier 2, or public use without
+  permission and review. `revenue-os check` holds any message a person writes to the same rules.
+- Raw client files are deleted 7 days after receipt; delivery never extends that.
+- Memory is per client: one client's records never inform another's.
+- The learned layer reports only until it has 20 positive and 50 negative outcomes, and then may
+  only add doubt.
+
+Each rule, the code that enforces it and its test: [foundation/GOVERNANCE.md](foundation/GOVERNANCE.md).
+
+## Tests
+
+```bash
+cd projects/revenue-proof-os
+python -m pytest -q        # 112 tests, including golden parity with the published browser tools
+python -m flake8 .         # max line length 120
+```
+
+`make test-revenue-os` runs both from the repository root.
+
+## Layout
+
+```
+revenue_os/
+  engine.py        the RHNS engagement cycle: perceive, navigate, decide, check, deliberate, act, reflect
+  cli.py           the revenue-os command
+  offers/          the four offer engines (the lien calendar and lead-list preview are parity-tested)
+  rhns/            store, knowledge graph, learner, search, procedural memory, episodes, deliberation
+  approvals.py     approval queue and hash-chained audit log
+  outcomes.py      engagement ledger, outcomes, retention, evidence memorandum
+  standards.py     claims and outreach rules
+  render.py        client deliverables (Markdown, HTML, CSV) and the founder brief
+examples/          synthetic client files
+foundation/        the business foundation: strategy, offers, governance
+docs/              architecture and operating procedures
+tests/             unit, parity and end-to-end tests
+```
