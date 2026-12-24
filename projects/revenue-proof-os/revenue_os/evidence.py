@@ -53,6 +53,9 @@ JS_WS = ("\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u200
 JS_WS_CLASS = re.escape(JS_WS)
 
 
+_SPACES = re.compile("[%s]+" % JS_WS_CLASS)
+
+
 def js_trim(value) -> str:
     return str(value).strip(JS_WS)
 
@@ -142,7 +145,7 @@ def parse_timestamp(value, tz: str = "UTC") -> datetime | None:
             return datetime(int(m[1]), int(m[2]), int(m[3]), tzinfo=timezone.utc)
         except ValueError:
             return None
-    t = js_trim(raw)
+    t = _SPACES.sub(" ", js_trim(raw))  # some exports put a narrow no-break space before AM or PM
     for form, pattern in _FORMS:
         m = pattern.fullmatch(t)
         if not m:

@@ -19,29 +19,31 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import shutil
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import render
-from .approvals import APPROVED, BLOCKED, EXECUTED, PENDING, ApprovalError, ApprovalQueue, now_utc, payload_hash
+from .approvals import (APPROVED, BLOCKED, EXECUTED, OPEN, PENDING, ApprovalError, ApprovalQueue, now_utc,
+                        payload_hash)
 from .evidence import Level, epoch_ms
 from .findings import Finding
 from .offers import lead_review as lr
 from .offers import lien_notices as ln
 from .offers import receivables as rv
-from .offers.missed_calls import check_log, normalize_number
-from .outcomes import OUTCOMES, Ledger, OutcomeError
+from .offers.missed_calls import check_log, none_waiting, normalize_number
+from .outcomes import KEPT_DAYS, OUTCOMES, Ledger, OutcomeError
 from .rhns.deliberation import Check, deliberate
 from .rhns.episodes import Episodes
 from .rhns.graph import KnowledgeGraph, from_ts, ts
 from .rhns.learner import DOUBT_BELOW, MIN_NEGATIVES, MIN_POSITIVES, ModelStore, feature_names, hash_features
 from .rhns.procedural import ProceduralMemory
 from .rhns.search import StepBudget, best_first
-from .rhns.store import connect, pseudonym, workspace_secret
+from .rhns.store import connect, private, pseudonym, workspace_secret
 from .standards import ActionClass, Contact, Violation, check_outreach
 from .tables import MAX_BYTES
 
@@ -93,6 +95,10 @@ class Workspace:
         self.home.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.secret = workspace_secret(self.home)
         self.db = connect(self.home / "revenue_os.db")
+        # The folder may be one that already existed, open to other accounts. What we put in it never is.
+        private(self.home / "engagements", 0o700)
+        for page in ("queue.html", "today.html"):
+            private(self.home / page)
         self.db.executescript(SCHEMA)
         self.graph = KnowledgeGraph(self.db)
         self.models = ModelStore(self.db)
@@ -202,15 +208,23 @@ def _missed_calls(c: Cycle) -> Perceived:
                      render.missed_calls(result, c.client), summary, result["status"], result.get("message", ""))
 
 
+def contact_columns(headers: list) -> tuple[list, list]:
+    """(the phone columns, the email columns) of a lead list."""
+    return ([h for h in headers if re.search(r"phone|mobile|(?<![a-z])cell(?:ular)?(?![a-z])", h, re.I)],
+            [h for h in headers if re.search(r"e-?mail", h, re.I)])
+
+
 def lead_identities(headers: list, record: dict) -> list:
-    """Who a lead record is about: its phone numbers and emails, or its name when it has neither."""
+    """Who a lead record is about: its phone numbers and emails, or its name when it has neither. A record with
+    none of them is about nobody we could know again: "row 2" of two lists is not one person."""
     values = record["values"]
-    phones = [h for h in headers if re.search(r"phone|mobile|cell", h, re.I)]
-    emails = [h for h in headers if re.search(r"e-?mail", h, re.I)]
+    phones, emails = contact_columns(headers)
     ids = [("phone", k) for k in (normalize_number(values.get(h, ""))[1] for h in phones) if k]
     ids += [("email", v) for v in (values.get(h, "").strip().lower() for h in emails) if "@" in v]
-    if not ids and lr.column(headers, lr.NAME) is not None and record["name"]:
-        ids.append(("lead", record["name"].lower()))
+    column = lr.column(headers, lr.NAME)
+    name = values.get(headers[column], "").strip().lower() if column is not None else ""
+    if not ids and name:
+        ids.append(("lead", name))
     return ids
 
 
@@ -250,7 +264,8 @@ def _lien_notices(c: Cycle) -> Perceived:
     summary = {"invoices": len(read["invoices"]), "jobs": len(jobs), "on_time": len(open_jobs),
                "due": sum(1 for j in open_jobs if j["next"]["status"] == "now"),
                "at_stake": round(sum(j["total"] for j in open_jobs), 2),
-               "late": sum(len(j["late"]) for j in jobs), "credits": read["credits"], "skipped": read["skipped"],
+               "late": sum(len(j["late"]) for j in jobs), "unassigned": len(ln.unassigned(read["invoices"])),
+               "credits": read["credits"], "skipped": read["skipped"],
                "scope_confirmed": bool(c.options.get("scope_confirmed"))}
     dates = {f.key: f.data["mail_by"] for f in findings if f.kind != "notice_late"}
     return Perceived(findings, {f.key: [tuple(x) for x in f.data["identity"]] for f in findings},
@@ -278,6 +293,16 @@ def _receivables(c: Cycle) -> Perceived:
     summary.update(chase=len(chase["all"]), skipped=len(read["skipped"]))
     return Perceived(chase["findings"], {f.key: invoice_identities(by_row[f.data["row"]]) for f in chase["findings"]},
                      render.receivables(chase, c.client), summary)
+
+
+OWN = {"receivables": ("invoice:",), "lien_notices": ("job:",), "missed_calls": ("phone:",),
+       "lead_review": ("phone:", "email:", "lead:")}
+
+
+def own_subjects(offer: str, pids: list) -> list:
+    """The pseudonyms of the thing a finding is about: the invoice, not its customer, whose other invoices are
+    their own findings. An outcome is remembered about these only."""
+    return [p for p in pids if p.startswith(OWN[offer])]
 
 
 PERCEIVE = {"missed_calls": _missed_calls, "lead_review": _lead_review, "lien_notices": _lien_notices,
@@ -335,10 +360,11 @@ class Inquiry:
 
     def _memory(self) -> int:
         cost = 0
-        for pid in self.pids:
+        for pid in own_subjects(self.f.offer, self.pids):
             outcomes, spent = self.lookups.facts(pid, "outcome")
             cost += spent
             self.outcomes |= {x["value"] for x in outcomes}
+        for pid in self.pids:
             found, spent = self.lookups.facts(pid, "finding")
             cost += spent
             self.seen_before |= {x["source"] for x in found if x["source"] != self.cycle.eid
@@ -501,7 +527,8 @@ def _checks(inq: Inquiry, scope_confirmed: bool, decision: str) -> list:
                             would_settle="a construction attorney's advice"))
     if f.offer == "lien_notices":
         checks.append(Check("scope", "confirmed" if scope_confirmed else "not confirmed",
-                            "private commercial job, hired by a contractor, prime contract 2022 or later",
+                            "private commercial job with no payment bond, hired by a contractor, prime contract "
+                            "2022 or later",
                             doubt=not scope_confirmed, would_settle="the client's confirmation of the job type"))
     if f.kind == "check_order":
         checks.append(Check("order", "same minute", "the log can't show which call came first", doubt=True,
@@ -558,10 +585,10 @@ def cover_note(offer: str, client: str, p: Perceived, signature: str) -> str:
             return ("Hi %s, thanks for the call log. I couldn't read any calls in it. Could you export it again as "
                     "CSV, with the date and time of each call, the phone number, and whether the call was incoming, "
                     "outgoing or missed?\n\nThanks,\n%s" % (client, signature))
-        n = s["no_callback"]
+        n, withheld = s["no_callback"], s.get("withheld_missed", 0)
         found = ("%d number%s missed you and %s no call back in this log; repeat callers are at the top." % (
             n, "" if n == 1 else "s", "has" if n == 1 else "have") if n else
-            "Every missed call in this log was followed by a call to or from the same number.")
+            none_waiting(missed=s["missed"], check=s["check"], withheld=withheld))
         return ("Hi %s, here is your missed-call list for %s. %s The list can't tell spam apart, and callbacks from "
                 "another phone or by text don't show in the log. If the list is useful, I'll send the $97 payment "
                 "link separately. I delete your call log within 7 days of receiving it.\n\nThanks,\n%s" % (
@@ -572,9 +599,12 @@ def cover_note(offer: str, client: str, p: Perceived, signature: str) -> str:
                 "the agent failed to call.\n\nThanks,\n%s" % (client, s["selection"], signature))
     if offer == "lien_notices":
         drafts = " and a notice draft for each job that needs mailing within 10 days" if s["due"] else ""
+        n = s.get("unassigned", 0)
+        unnamed = (" %d invoice%s no date yet, because the file doesn't name the job and the contractor for %s; please "
+                   "send those names." % (n, " has" if n == 1 else "s have", "it" if n == 1 else "them")) if n else ""
         return ("Hi %s, here are the Texas lien notice dates for the invoices you sent%s. Mail each notice by the "
-                "date shown. This is not legal advice; for anything past its date, talk to a construction "
-                "attorney.\n\nThanks,\n%s" % (client, drafts, signature))
+                "date shown.%s This is not legal advice; for anything past its date, talk to a construction "
+                "attorney.\n\nThanks,\n%s" % (client, drafts, unnamed, signature))
     return ("Hi %s, here are the invoices to chase first, with a message draft for each one, from friendly to firm. "
             "Read each draft, fill in the blanks and send it yourself.\n\nThanks,\n%s" % (client, signature))
 
@@ -589,8 +619,8 @@ def _propose(ws: Workspace, *, eid: str, title: str, action: ActionClass, payloa
             return item
     new = ws.queue.propose(engagement=eid, title=title, action=action, payload=payload, at=at,
                            violations=violations)
-    for item in earlier:  # the same kind of proposal with older content can no longer be approved
-        if item["status"] in (PENDING, BLOCKED) and item["payload"].get("kind") == payload.get("kind"):
+    for item in earlier:  # the same kind of proposal with older content can no longer be approved, or sent
+        if item["status"] in OPEN and item["payload"].get("kind") == payload.get("kind"):
             ws.queue.supersede(item["id"], at=at, by_pid=new["id"])
     return new
 
@@ -608,8 +638,8 @@ def _proposals(c: Cycle, p: Perceived, files: dict, check_first: list) -> list:
         return out
     if c.offer == "lien_notices" and not p.summary["scope_confirmed"]:
         violations.append(Violation("scope_unconfirmed", "Confirm with the client that each job is private "
-                                    "commercial work, that a contractor hired them, and that the prime contract is "
-                                    "from 2022 or later; then run again with --scope-confirmed."))
+                                    "commercial work with no payment bond, that a contractor hired them, and that the "
+                                    "prime contract is from 2022 or later; then run again with --scope-confirmed."))
     payload = {"kind": "delivery", "engagement": c.eid, "offer": c.offer, "client": c.client,
                "files": {name: hashlib.sha256(text.encode("utf-8")).hexdigest()
                          for name, text in sorted(files.items())},
@@ -638,8 +668,9 @@ def summary_text(offer: str, s: dict) -> str:
     if offer == "lead_review":
         return "%s; %d flagged for review." % (s["selection"], s["flagged"])
     if offer == "lien_notices":
-        return "%d job(s) can still get a notice (%s); %d need mailing within 10 days; %d invoice(s) past the date." % (
-            s["on_time"], ln.money_text(s["at_stake"]), s["due"], s["late"])
+        unnamed = "; %d with no job or contractor named, so no date" % s["unassigned"] if s.get("unassigned") else ""
+        return ("%d job(s) can still get a notice (%s); %d need mailing within 10 days; %d invoice(s) past the date%s."
+                % (s["on_time"], ln.money_text(s["at_stake"]), s["due"], s["late"], unnamed))
     return "%s owed on %d open invoices; %s past due; %d to chase." % (
         rv.money_text(s["owed"]), s["invoices_open"], rv.money_text(s["past_due"]), s["chase"])
 
@@ -650,6 +681,7 @@ def write_queue_page(ws: Workspace) -> Path:
     recent = [p for p in items if p["status"] not in (PENDING, BLOCKED)][-20:][::-1]
     path = ws.home / "queue.html"
     path.write_text(render.queue_page(waiting, recent), encoding="utf-8")
+    private(path)
     return path
 
 
@@ -660,6 +692,29 @@ def zone_of(tz: str) -> ZoneInfo:
         return ZoneInfo(tz)
     except (ZoneInfoNotFoundError, ValueError):
         raise RunError("Unknown time zone %s. Use a name like America/Chicago." % tz) from None
+
+
+DEFAULT_HOME = "~/.garcar-revenue-os"
+
+
+def default_home() -> Path:
+    """The workspace a command opens when --home doesn't name one."""
+    return Path(os.environ.get("REVENUE_OS_HOME") or DEFAULT_HOME).expanduser()
+
+
+def with_home(home, text: str) -> str:
+    """The text, with every command in it naming this workspace when it isn't the default: a printed command that
+    left it out would open another one."""
+    if Path(home).expanduser().absolute() == default_home().absolute():
+        return text
+    return re.sub(r"\brevenue-os (?=[a-z])", lambda _: "revenue-os --home %s " % shell_word(home), text)
+
+
+def shell_word(text) -> str:
+    """The text as one word for a shell, so a printed command can be pasted as it is."""
+    text = str(text)
+    plain = text and all(c.isascii() and (c.isalnum() or c in "@%+=:,./-_") for c in text)
+    return text if plain else "'%s'" % text.replace("'", "'\"'\"'")
 
 
 def client_name(client: str) -> str:
@@ -705,24 +760,39 @@ def perceive(cycle: Cycle) -> Perceived:
 def run(ws: Workspace, *, offer: str, path, client: str, now: datetime | None = None, tz: str = "America/Chicago",
         options: dict | None = None) -> dict:
     cycle, input_sha = open_cycle(ws, offer=offer, path=path, client=client, now=now, tz=tz, options=options)
-    path, client, now, today, eid, options = (Path(path), cycle.client, cycle.now, cycle.today, cycle.eid,
-                                              cycle.options)
+    path, client, now, eid = Path(path), cycle.client, cycle.now, cycle.eid
     purge(ws, now)
-    if not path.is_file():
-        raise RunError("%s was past retention and has been deleted. Ask the client for a new export." % path)
+    received = ws.ledger.received(client, input_sha, now)
+    deleted = ws.db.execute("SELECT 1 FROM engagements WHERE id = ? AND purged_at IS NOT NULL", (eid,)).fetchone()
+    if not path.is_file() or deleted or received + timedelta(days=KEPT_DAYS) <= now:
+        raise RunError("This file came in on %s and is past retention, so it can't be run again. Delete your copy and "
+                       "ask the client for a new export." % received.astimezone(zone_of(tz)).date().isoformat())
     perceived = perceive(cycle)
 
+    # The deletion date is on record before the first byte of the client's file is, so a run that fails from
+    # here on can't leave a copy that no purge knows about.
+    ws.ledger.open_engagement(eid=eid, client=client, offer=offer, at=now, tz=tz,
+                              folder="engagements/%s" % eid, input_sha256=input_sha, summary=perceived.summary)
     folder = ws.home / "engagements" / eid
     out_dir = folder / "out"
-    (folder / "input").mkdir(mode=0o700, parents=True, exist_ok=True)
+    for private_dir in (folder.parent, folder, folder / "input"):
+        private_dir.mkdir(mode=0o700, exist_ok=True)
     shutil.copyfile(path, folder / "input" / cycle.source)
     if out_dir.exists():
         shutil.rmtree(out_dir)
     out_dir.mkdir(mode=0o700)
     for name, body in perceived.files.items():
         (out_dir / name).write_bytes(body.encode("utf-8"))  # exactly the bytes the proposal's sha256 covers
-    ws.ledger.open_engagement(eid=eid, client=client, offer=offer, at=now, tz=tz,
-                              folder="engagements/%s" % eid, input_sha256=input_sha, summary=perceived.summary)
+    with ws.db.together():
+        report = _work(ws, cycle, perceived, folder, input_sha)
+    write_queue_page(ws)
+    return report
+
+
+def _work(ws: Workspace, cycle: Cycle, perceived: Perceived, folder: Path, input_sha: str) -> dict:
+    """Everything a run decides, remembers and proposes. The caller saves all of it, or none."""
+    client, offer, now, tz, today, eid, options = (cycle.client, cycle.offer, cycle.now, cycle.tz, cycle.today,
+                                                   cycle.eid, cycle.options)
 
     # NAVIGATION: the most valuable findings get their evidence steps first.
     model = ws.models.load(ws.model_name(offer))
@@ -753,10 +823,16 @@ def run(ws: Workspace, *, offer: str, path, client: str, now: datetime | None = 
         decisions.append({**f.as_dict(), "decision": decision, "rules": rules, "notes": extra,
                           "deliberation": deliberate(decision, checks), "examined": inq.started,
                           "p_recover": None if inq.p is None else round(inq.p, 3)})
+    # A rerun with other options can find less. What it no longer finds goes, unless an outcome is recorded on it.
+    kept = {d["key"] for d in decisions} | {o["finding_key"] for o in ws.ledger.outcomes(eid)}
+    for (key,) in ws.db.execute("SELECT finding_key FROM decisions WHERE engagement = ?", (eid,)).fetchall():
+        if key not in kept:
+            ws.db.execute("DELETE FROM decisions WHERE engagement = ? AND finding_key = ?", (eid, key))
     decisions.sort(key=lambda d: (DECISIONS.index(d["decision"]), -d["priority"], d["key"]))
 
     # Remember: pseudonymous subjects, linked, with facts that expire. Written after the search, so a
     # run never finds its own facts as memory.
+    ws.graph.drop(eid, ("finding", "lien_mail_by", "lien_notice_passed"))
     eng_node = "engagement:" + eid
     ws.graph.node(eng_node, "engagement", now)
     for f in perceived.findings:
@@ -788,7 +864,6 @@ def run(ws: Workspace, *, offer: str, path, client: str, now: datetime | None = 
     scope = "%s|%s" % (offer, client.lower())
     drift = Episodes.drift(episode, ws.episodes.recent(scope, 7), DRIFT[offer])
     ws.episodes.record(scope, at, episode)
-    ws.db.commit()
 
     described = model.describe()
     report = {
@@ -808,7 +883,6 @@ def run(ws: Workspace, *, offer: str, path, client: str, now: datetime | None = 
     }
     (folder / "report.json").write_text(json.dumps(report, indent=2, sort_keys=True, default=str), encoding="utf-8")
     (folder / "founder-brief.md").write_text(render.founder_brief(report), encoding="utf-8")
-    write_queue_page(ws)
     return report
 
 
@@ -819,7 +893,7 @@ def record_outcome(ws: Workspace, *, engagement: str, finding_key: str, outcome:
                    at: datetime | None = None) -> dict:
     """A person records what happened after acting on a finding. The outcome trains the learned layer
     once per finding, confirms or contradicts the rules that fired, and becomes a fact about the
-    subject's pseudonyms, so the next engagement remembers it."""
+    subject's pseudonym, so the next engagement remembers it. All of that is saved together."""
     at = (at or now_utc()).astimezone(timezone.utc)
     if not by.strip():
         raise OutcomeError("Say who is recording this outcome.")
@@ -829,24 +903,34 @@ def record_outcome(ws: Workspace, *, engagement: str, finding_key: str, outcome:
         raise OutcomeError("No finding %s in engagement %s. List them with: revenue-os findings %s"
                            % (finding_key, engagement, engagement))
     offer, kind, rules, cues, ids = row[0], row[1], json.loads(row[2]), json.loads(row[3]), json.loads(row[4])
-    recorded = ws.ledger.record(engagement=engagement, finding_key=finding_key, outcome=outcome, at=at, by=by,
-                                evidence=evidence, level=level, amount=amount, note=note)
+    subjects = own_subjects(offer, ids)
     trained = False
-    if outcome in POSITIVE + NEGATIVE and ws.models.claim("%s|%s" % (engagement, finding_key), ts(at)):
-        model = ws.models.load(ws.model_name(offer))
-        model.fit([(hash_features(feature_names(kind, cues)), 1 if outcome in POSITIVE else 0, 1.0)])
-        ws.models.save(ws.model_name(offer), model)
-        trained = True
-    if outcome in POSITIVE:
-        ws.procedural.feedback(rules, confirmed=True)
-    elif outcome == "already_handled":
-        ws.procedural.feedback(rules, confirmed=False)
-    for pid in ids:
-        ws.graph.assert_fact(pid, "outcome", outcome, engagement, at, OUTCOME_TTL_DAYS)
-    ws.queue.audit.append(ts(at), by, "outcome", engagement,
-                          {"finding": finding_key, "outcome": outcome, "amount": amount, "level": level.label})
-    ws.db.commit()
-    return {**recorded, "trained": trained, "subjects": len(ids)}
+    with ws.db.together():
+        recorded = ws.ledger.record(engagement=engagement, finding_key=finding_key, outcome=outcome, at=at, by=by,
+                                    evidence=evidence, level=level, amount=amount, note=note)
+        if outcome in POSITIVE + NEGATIVE and ws.models.claim("%s|%s" % (engagement, finding_key), ts(at)):
+            model = ws.models.load(ws.model_name(offer))
+            model.fit([(hash_features(feature_names(kind, cues)), 1 if outcome in POSITIVE else 0, 1.0)])
+            ws.models.save(ws.model_name(offer), model)
+            trained = True
+        if outcome in POSITIVE:
+            ws.procedural.feedback(rules, confirmed=True)
+        elif outcome == "already_handled":
+            ws.procedural.feedback(rules, confirmed=False)
+        for pid in subjects:
+            ws.graph.assert_fact(pid, "outcome", outcome, engagement, at, OUTCOME_TTL_DAYS)
+        ws.queue.audit.append(ts(at), by, "outcome", engagement,
+                              {"finding": finding_key, "outcome": outcome, "amount": amount, "level": level.label})
+    return {**recorded, "trained": trained, "subjects": len(subjects)}
+
+
+def set_terms(ws: Workspace, engagement: str, *, by: str, at: datetime | None = None, **terms) -> dict:
+    """Set an engagement's fee, cost, margin or attribution, with its audit entry."""
+    with ws.db.together():
+        e = ws.ledger.set_terms(engagement, **terms)
+        ws.queue.audit.append(ts((at or now_utc()).astimezone(timezone.utc)), by.strip() or "founder", "terms",
+                              engagement, terms)
+    return e
 
 
 def deliverable(ws: Workspace, p: dict, name: str) -> bytes:
@@ -882,9 +966,10 @@ def approve(ws: Workspace, pid: str, *, by: str, sha256: str, note: str = "", at
 def mark_executed(ws: Workspace, pid: str, *, by: str, note: str = "", at: datetime | None = None) -> dict:
     """A person reports they carried out an approved proposal. Delivery is recorded on the engagement."""
     at = (at or now_utc()).astimezone(timezone.utc)
-    item = ws.queue.executed(pid, by=by, at=at, note=note)
-    if item["payload"].get("kind") == "delivery":
-        ws.ledger.delivered(item["engagement"], at)
+    with ws.db.together():
+        item = ws.queue.executed(pid, by=by, at=at, note=note)
+        if item["payload"].get("kind") == "delivery":
+            ws.ledger.delivered(item["engagement"], at)
     write_queue_page(ws)
     return item
 
@@ -892,11 +977,15 @@ def mark_executed(ws: Workspace, pid: str, *, by: str, note: str = "", at: datet
 def purge(ws: Workspace, at: datetime | None = None) -> dict:
     """Delete raw client files past retention, expired facts, old episodes and stale proposals."""
     at = (at or now_utc()).astimezone(timezone.utc)
-    removed = ws.ledger.purge(at, ws.home)
-    forgotten = ws.graph.forget(at)
-    trimmed = ws.episodes.forget()
-    expired = ws.queue.expire(at)
-    ws.db.commit()
+    with ws.db.together():
+        removed = ws.ledger.purge(at, ws.home)
+        gone = [p["id"] for eid in removed for p in ws.queue.list(engagement=eid)
+                if p["payload"].get("files") and p["status"] in OPEN]
+        for pid in gone:
+            ws.queue.expire_one(pid, at=at, why="the files it would send were deleted")
+        forgotten = ws.graph.forget(at)
+        trimmed = ws.episodes.forget()
+        expired = ws.queue.expire(at) + len(gone)
     return {"engagements_purged": removed, "facts_forgotten": forgotten, "episodes_trimmed": trimmed,
             "proposals_expired": expired}
 
@@ -931,7 +1020,8 @@ def check_message(ws: Workspace, text: str, *, purpose: str, opted_out: bool = F
 
     Every check is written to the audit log by the message's sha256 (never its text or recipient).
     For prospecting, the day's distinct messages that passed are counted from that log, so the 21st
-    passing message of a day is refused: the daily limit does not depend on anyone's memory."""
+    different message of a day is refused: the daily limit does not depend on anyone's memory. The
+    same text checked again counts once: the log can't tell a second look from a second recipient."""
     if not text.strip():
         raise RunError("The message is empty.")
     zone = zone_of(tz)

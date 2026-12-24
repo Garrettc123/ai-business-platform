@@ -46,7 +46,7 @@ A QuickBooks A/R Aging Detail report for "Example Electric LLC", a subcontractor
 ```bash
 # Without the scope confirmation, every job waits for a person and the delivery is blocked:
 python -m revenue_os run lien_notices examples/lien-notices/ar-aging-detail.csv --client "Example Electric LLC" --now $NOW
-# After the client confirms private commercial jobs, hired by a contractor, prime contract 2022 or later:
+# After the client confirms private commercial jobs with no payment bond, hired by a contractor, prime contract 2022 or later:
 python -m revenue_os run lien_notices examples/lien-notices/ar-aging-detail.csv --client "Example Electric LLC" --now $NOW \
   --scope-confirmed
 ```

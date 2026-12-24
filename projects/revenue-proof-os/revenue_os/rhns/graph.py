@@ -73,6 +73,11 @@ class KnowledgeGraph:
         out += [(r, s) for r, s in self.con.execute(sql, args)]
         return sorted(set(out))
 
+    def drop(self, source: str, kinds: tuple):
+        """Take back what one source said, before it says it again."""
+        self.con.execute("DELETE FROM kg_facts WHERE source = ? AND kind IN (%s)" % ",".join("?" * len(kinds)),
+                         (source, *kinds))
+
     def forget(self, at: datetime) -> int:
         return self.con.execute("DELETE FROM kg_facts WHERE expires_at<=?", (ts(at),)).rowcount
 

@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 
 from .approvals import now_utc, payload_hash
 from .engine import (NEGATIVE, POSITIVE, RunError, Workspace, client_file, client_name, findings, invoice_identities,
-                     lead_identities, record_outcome, zone_of)
+                     lead_identities, own_subjects, record_outcome, zone_of)
 from .evidence import js_trim
 from .intake import not_a_lead_list
 from .offers import lead_review as lr
@@ -93,8 +93,9 @@ def record(ws: Workspace, seen: dict, *, sha256: str, by: str, at: datetime | No
         raise RunError("This file states no outcome to record.")
     if sha256.strip().lower() != seen["suggested_sha256"]:
         raise RunError("Those are not the outcomes this file suggests. Run progress again and record what you read.")
-    return [record_outcome(ws, engagement=s["engagement"], finding_key=s["finding"], outcome=s["outcome"], by=by,
-                           evidence=s["evidence"], amount=s["amount"], at=at) for s in seen["suggested"]]
+    with ws.db.together():
+        return [record_outcome(ws, engagement=s["engagement"], finding_key=s["finding"], outcome=s["outcome"], by=by,
+                               evidence=s["evidence"], amount=s["amount"], at=at) for s in seen["suggested"]]
 
 
 def _earlier(ws: Workspace, client: str) -> list:
@@ -124,8 +125,7 @@ def _earlier(ws: Workspace, client: str) -> list:
 
 def _own(offer: str, pids: list) -> str | None:
     """The pseudonym that names the finding itself: the invoice, not its customer or job."""
-    wanted = {"receivables": ("invoice:",), "missed_calls": ("phone:",)}.get(offer, ("phone:", "email:", "lead:"))
-    return next((p for p in pids if p.startswith(wanted)), None)
+    return next(iter(own_subjects(offer, pids)), None)
 
 
 def _item(f: dict, state: str, note: str, row: int | None = None, status: str = "") -> dict:
@@ -200,10 +200,9 @@ def _invoice(f: dict, row: int, v: dict, today) -> dict:
     if balance <= CENT:
         return _item(f, "cleared", "Nothing is owed on it now. The list doesn't say whether it was paid or credited.",
                      row)
-    held = parse_money(v["retainage"]) if v["retainage"] else 0.0
-    if held is None:
+    held, why = rv.retainage_of(v["retainage"], v["retainage_pct"], amount=amount, balance=balance)
+    if why:
         return _item(f, "check", "Can't read the retainage.", row)
-    held = max(0.0, min(held, balance))
     left = held if f["kind"] == "retainage_due" else round(balance - held, 2)
     if left < f["amount"] - CENT:
         return _item(f, "lower", "%s now, down from %s. The list doesn't say whether that was a payment or a credit."
@@ -274,8 +273,8 @@ def _leads(ws, text, earlier, *, client, now, tz, zone) -> list:
                 len(found), ", ".join(str(r) for r in sorted(found)))))
         else:
             [(row, m)] = found.items()
-            filled = [LEAD_FLAGS[k] for k in flags if k not in m["flags"]]
-            left = [k for k in m["flags"] if k in LEAD_FLAGS]
+            filled = [LEAD_FLAGS[k] for k in flags if _filled(k, m, parsed["headers"])]
+            left = [k for k in LEAD_FLAGS if k in m["flags"] or k in flags and not _filled(k, m, parsed["headers"])]
             words = "; ".join(filled)
             if m["status"] == "not open":
                 items.append(_item(f, "closed", "No longer open in the list." + (
@@ -285,6 +284,17 @@ def _leads(ws, text, earlier, *, client, now, tz, zone) -> list:
             else:
                 items.append(_item(f, "flagged", "The same gaps show in the newer list.", row))
     return items
+
+
+def _filled(flag: str, m: dict, headers: list) -> bool:
+    """Whether the newer list, which has this column, holds what was missing. A missing flag is no proof: the
+    review doesn't raise some of them on a closed lead, or on a list with no status."""
+    if flag == "date_unreadable":
+        return m["created"] is not None
+    if flag == "contact_unknown":
+        return m["contact"] == "recorded"
+    column = lr.column(headers, lr.ALIASES["owner" if flag == "no_owner" else "next_action"])
+    return bool(js_trim(m["values"][headers[column]]))
 
 
 def progress_text(seen: dict, command: str) -> str:

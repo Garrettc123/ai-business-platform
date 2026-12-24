@@ -133,7 +133,7 @@ def test_an_unconfirmed_lien_scope_says_what_unblocks_it(ws):
 def test_a_week_after_delivery_it_asks_what_happened(ws):
     r = go(ws, "receivables")
     deliver(ws, r, NOW)
-    assert today(ws, now=NOW + 6 * DAY)["items"] == []
+    assert today(ws, now=NOW + 5 * DAY)["items"] == []
     asks = [i for i in today(ws, now=NOW + 9 * DAY)["items"] if i["what"].startswith("Ask ")]
     assert [a["band"] for a in asks] == ["when you can"] and "7 findings" in asks[0]["why"]
     for d in r["decisions"]:

@@ -44,7 +44,7 @@ def test_what_it_shows_is_what_a_run_finds(ws):
     seen = look(ws, path=FILES["receivables"], client=CLIENT, now=NOW, options={"scope_confirmed": True})
     lien, chase = seen["fits"]
     assert chase["shows"] == "$13,050.00 owed on 6 open invoices; $12,082.00 past due; 7 to chase."
-    assert lien["before"] is None and lien["command"].endswith("--scope-confirmed")
+    assert lien["before"] is None and lien["command"].endswith("--scope-confirmed --now 2027-01-07T15:00:00Z")
     assert look(ws, path=FILES["receivables"], client=CLIENT, now=NOW)["fits"][0]["before"].startswith("Texas only.")
     reports = run_all(ws, seen, path=FILES["receivables"], now=NOW, options={"scope_confirmed": True})
     assert [r["offer"] for r in reports] == ["lien_notices", "receivables"]

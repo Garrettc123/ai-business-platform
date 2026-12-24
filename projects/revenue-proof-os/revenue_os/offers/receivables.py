@@ -134,21 +134,8 @@ def read_invoices(text: str, *, today: date, source: str = "invoices.csv") -> di
                 terms = DEFAULT_TERMS_DAYS
                 assumptions.append("No due date or terms in the list; Net %d assumed." % DEFAULT_TERMS_DAYS)
             due = issued + timedelta(days=terms)
-        retainage = 0.0
-        if cols["retainage"] is not None and get("retainage"):
-            retainage = parse_money(get("retainage"))
-            if retainage is None:
-                assumptions.append("Can't read the retainage amount (%s); none counted." % get("retainage"))
-                retainage = 0.0
-        elif cols["retainage_pct"] is not None and get("retainage_pct"):
-            raw = get("retainage_pct")
-            pct = parse_money(raw.replace("%", ""))
-            base = amount if amount is not None else balance
-            if pct is None or (pct <= 1 and "%" not in raw):
-                assumptions.append("Can't tell what retainage %r means; none counted." % raw)
-            else:
-                retainage = round(base * pct / 100, 2)
-        retainage = max(0.0, min(retainage, balance))
+        retainage, why = retainage_of(get("retainage"), get("retainage_pct"), amount=amount, balance=balance)
+        assumptions += [why] if why else []
         release = parse_day(get("retainage_release")) if retainage else None
         invoices.append({
             "row": line, "customer": get("customer"), "job": get("job"), "number": get("number"),
@@ -159,6 +146,23 @@ def read_invoices(text: str, *, today: date, source: str = "invoices.csv") -> di
             "retainage_days_late": max(0, (today - release).days) if release else 0,
             "assumptions": assumptions})
     return {"source": source, "headers": headers, "invoices": invoices, "skipped": skipped}
+
+
+def retainage_of(held: str, percent: str, *, amount: float | None, balance: float) -> tuple[float, str]:
+    """(the retainage held back out of the balance, why it couldn't be read or ""). An amount in the list counts
+    before a percentage, which is taken of the invoice amount when there is one."""
+    retainage, why = 0.0, ""
+    if held:
+        retainage = parse_money(held)
+        if retainage is None:
+            retainage, why = 0.0, "Can't read the retainage amount (%s); none counted." % held
+    elif percent:
+        pct = parse_money(percent.replace("%", ""))
+        if pct is None or (pct <= 1 and "%" not in percent):
+            why = "Can't tell what retainage %r means; none counted." % percent
+        else:
+            retainage = round((amount if amount is not None else balance) * pct / 100, 2)
+    return max(0.0, min(retainage, balance)), why
 
 
 def chase_list(read: dict, *, today: date, top: int = TOP) -> dict:

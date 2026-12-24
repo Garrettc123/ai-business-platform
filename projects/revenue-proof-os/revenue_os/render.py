@@ -11,7 +11,8 @@ import csv
 import html
 import io
 
-from .offers.lien_notices import DISCLAIMER, day_text, month_text
+from .offers.lien_notices import DISCLAIMER, day_text, month_text, unassigned, unassigned_text
+from .offers.missed_calls import none_waiting
 from .offers.receivables import draft_message, money_text
 
 STYLE = """body{font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1d2430;max-width:860px;
@@ -37,7 +38,7 @@ def page(title: str, body: str) -> str:
 def to_csv(header: list, rows: list) -> str:
     buf = io.StringIO()
     w = csv.writer(buf, lineterminator="\n")
-    w.writerow(header)
+    w.writerow([_safe_cell(h) for h in header])  # a lead list's own headings are the client's text too
     for r in rows:
         w.writerow(["" if v is None else _safe_cell(v) for v in r])
     return buf.getvalue()
@@ -46,7 +47,7 @@ def to_csv(header: list, rows: list) -> str:
 def _safe_cell(v) -> str:
     """Spreadsheet formula injection guard: a cell that would start a formula is shown as text."""
     s = str(v)
-    return "'" + s if s[:1] in ("=", "+", "-", "@") and not _is_number(s) else s
+    return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") and not _is_number(s) else s
 
 
 def _is_number(s: str) -> bool:
@@ -70,8 +71,10 @@ def missed_calls(result: dict, client: str) -> dict:
     for e in result["no_callback"]:
         extra = (" · left a voicemail" if e["voicemail"] else "") + (" · from duration" if e["from_duration"] else "")
         lines.append("- **%s** · %s · %s%s" % (e["display"], e["latest_text"], e["times_text"], extra))
-    if not result["no_callback"]:
-        lines.append("Every missed call in this log was followed by a call to or from the same number.")
+    none = "" if result["no_callback"] else none_waiting(
+        missed=result["counts"]["missed"], check=len(result["check"]), withheld=result["withheld"]["missed"])
+    if none:
+        lines.append(none)
     if result["check"]:
         lines += ["", "## Check these", ""]
         lines += ["- **%s** · %s · %s. %s" % (e["display"], e["latest_text"], e["times_text"], e["reason"])
@@ -97,6 +100,7 @@ def missed_calls(result: dict, client: str) -> dict:
 
     body = ("<h1>Missed calls with no call back in this log</h1><p class=\"muted\">For %s. Dates covered: %s. Repeat "
             "callers first, then the most recent.</p>" % (esc(client), esc(cov)))
+    body += "<p>%s</p>" % esc(none) if none else ""
     body += section("No call back in this log", result["no_callback"],
                     lambda e: e["times_text"] + (" · voicemail" if e["voicemail"] else ""))
     body += section("Check these", result["check"], lambda e: e["reason"])
@@ -131,7 +135,9 @@ def lead_review(result: dict, preview: dict, rules: str, client: str) -> dict:
     limit = "%g days" % c["stale_after_days"] if c["stale_after_days"] is not None else None
     counts = [
         ("Had an owner", "%d of %d" % (c["with_owner"], n) if cols["owner"] else "cannot tell: no owner column"),
-        ("Still open", "%d of %d" % (c["open"], n) if cols["status"] else "cannot tell: no status column"),
+        ("Still open", "%d of %d%s" % (c["open"], n, "; %d more can't be told from the status" % c["status_unknown"]
+                                       if c["status_unknown"] else "") if cols["status"]
+         else "cannot tell: no status column"),
         ("Open, by age", ages or "none"),
         ("Open past your team's limit", "%d (limit %s)" % (c["past_stale_limit"], limit) if limit
          else "not flagged: no limit given"),
@@ -180,14 +186,17 @@ def lien_notices(jobs: list, read: dict, client: str, today: str, me: dict | Non
     blank = "________________"
     open_jobs = [j for j in jobs if j["open"]]
     due = [j for j in open_jobs if j["next"]["status"] == "now"]
+    unnamed = unassigned(read["invoices"])
     lines = ["# Texas lien notice dates", "", "For %s, as of %s." % (client, day_text(today)), ""]
     if open_jobs:
         lines.append("%s across %d job%s can still get a notice on time. %d need%s mailing within 10 days." % (
             money_text(sum(j["total"] for j in open_jobs)), len(open_jobs), "" if len(open_jobs) == 1 else "s",
             len(due), "s" if len(due) == 1 else ""))
-    else:
-        lines.append("None of these invoices is inside the notice window. Talk to a construction attorney about "
-                     "what is left.")
+    elif jobs or not unnamed:
+        lines.append("None of these %s is inside the notice window. Talk to a construction attorney about "
+                     "what is left." % ("jobs" if unnamed else "invoices"))
+    if unnamed:
+        lines += ["", "**%s**" % unassigned_text(unnamed)]
     for j in jobs:
         lines += ["", "## %s" % j["job"], "Owed by %s." % j["contractor"]]
         if j["next"]:
@@ -230,6 +239,7 @@ def lien_notices(jobs: list, read: dict, client: str, today: str, me: dict | Non
               + "\n---\n\n".join(letters)) if letters else ""
     body = "<h1>Texas lien notice dates</h1><p class=\"muted\">For %s, as of %s.</p>" % (
         esc(client), esc(day_text(today)))
+    body += "<p><b>%s</b></p>" % esc(unassigned_text(unnamed)) if unnamed else ""
     for j in jobs:
         body += "<h2>%s</h2><p class=\"muted\">Owed by %s</p>" % (esc(j["job"]), esc(j["contractor"]))
         if j["next"]:

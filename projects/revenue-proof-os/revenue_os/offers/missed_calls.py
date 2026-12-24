@@ -326,6 +326,7 @@ def check_log(text: str, *, source: str = "call-log.csv", tz: str = "America/Chi
     result["called_back"].sort(key=lambda e: e["latest_missed"], reverse=True)
     result["check"].sort(key=lambda e: e["latest_missed"], reverse=True)
 
+    by_line = {c.line: c for c in calls}
     for e in result["no_callback"] + result["check"]:
         latest = datetime.fromisoformat(e["latest_missed"].replace("Z", "+00:00"))
         loc = latest.astimezone(zone)
@@ -342,13 +343,27 @@ def check_log(text: str, *, source: str = "call-log.csv", tz: str = "America/Chi
                 "Check the order of calls." if checking else "No call back in this log."),
             reasons=[e["reason"]] if checking else [
                 "Missed call%s at %s." % ("s" if e["times_called"] > 1 else "",
-                                          ", ".join(local_text(c.at, zone) for c in calls if c.line in e["rows"])),
+                                          ", ".join(local_text(by_line[r].at, zone) for r in e["rows"])),
                 "No later call to or from this number in the log."],
             evidence=[SourceRef(source, r) for r in e["rows"]], level=Level.OBSERVED,
             priority=e["times_called"] + max(0.0, 1 - min(age_days, 30) / 30), cues=tuple(cues),
             caveats=CAVEATS[:2], data={"number": e["number"], "times_called": e["times_called"],
                                        "latest_missed": e["latest_missed"]}))
     return result
+
+
+def none_waiting(*, missed: int, check: int, withheld: int) -> str:
+    """What a list with no missed callers to call back does show. It says every call was returned only when each
+    missed call is known to have been."""
+    if not missed:
+        return "This log has no missed calls."
+    if not check and not withheld:
+        return "Every missed call in this log was followed by a call to or from the same number."
+    unsure = ["%d number%s to check, where the log can't show which call came first" % (
+        check, "" if check == 1 else "s")] if check else []
+    unsure += ["%d missed call%s from a hidden number, which can't be called back" % (
+        withheld, "" if withheld == 1 else "s")] if withheld else []
+    return "No other missed caller is waiting for a call back in this log. Still open: %s." % "; ".join(unsure)
 
 
 def _day(t: datetime, zone: ZoneInfo, with_year: bool) -> str:

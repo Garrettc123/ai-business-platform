@@ -66,7 +66,7 @@ Full definitions, scope limits and delivery checklists: [OFFERS.md](OFFERS.md).
    telemarketing rules, and needs legal advice first.
 4. **Proof before claims.** The business states only what its evidence ledger supports. The
    evidence memorandum refuses any figure that lacks evidence.
-5. **Short memory for raw data.** Client files are deleted 7 days after receipt. What the business
+5. **Short memory for raw data.** Client files are deleted within 7 days of receipt. What the business
    remembers is keyed pseudonyms and counts. The self-serve tools never upload the customer's
    records at all.
 
@@ -185,6 +185,10 @@ Goals, not results. Each one is checked against the ledger.
   are published only as self-serve tools.
 - Whether to offer the lead review beyond real estate teams.
 - Professional liability insurance before expanding lien work.
+- Whether the learned layer may keep learning across clients. Each offer has one set of weights, on
+  the kind of finding and its flags, never names, numbers or amounts. With few clients that is what
+  lets it learn at all. The alternative is one set per client, which would rarely reach the 20
+  positive and 50 negative outcomes it needs.
 - When the business needs a second person. That person would also be the reviewer for public claims.
 
 ## 12. What is built and what is next
@@ -208,7 +212,7 @@ Built and tested:
 - a web view on the founder's own device, laptop or phone, to read, approve, record and add files;
 - the `revenue-os` command.
 
-All of it is in this project, with 233 tests.
+All of it is in this project, with 299 tests.
 
 The build list is finished. What the software can't supply comes next:
 

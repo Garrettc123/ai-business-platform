@@ -174,16 +174,16 @@ def test_purge_deletes_only_inside_the_engagements_folder(db, tmp_path):
     (tmp_path.parent / "outside").mkdir(exist_ok=True)
     ledger.delivered("E1", T0)
     ledger.delivered("E2", T0)
-    assert ledger.purge(T0 + timedelta(days=6), tmp_path) == []
-    assert ledger.purge(T0 + timedelta(days=7), tmp_path) == ["E1", "E2"]
+    assert ledger.purge(T0 + timedelta(days=6, seconds=-1), tmp_path) == []
+    assert ledger.purge(T0 + timedelta(days=6), tmp_path) == ["E1", "E2"]
     assert not folder.exists() and (tmp_path.parent / "outside").exists()
 
 
 # ---- the software has no way to send ------------------------------------------------------------
 
-ALLOWED_IMPORTS = {"__future__", "argparse", "base64", "collections", "csv", "dataclasses", "datetime", "enum",
-                   "hashlib", "hmac", "html", "io", "json", "math", "os", "pathlib", "re", "secrets", "shutil",
-                   "sqlite3", "statistics", "sys", "time", "zlib", "zoneinfo"}
+ALLOWED_IMPORTS = {"__future__", "argparse", "base64", "collections", "contextlib", "csv", "dataclasses", "datetime",
+                   "enum", "hashlib", "heapq", "hmac", "html", "io", "json", "math", "os", "pathlib", "re", "secrets",
+                   "shutil", "sqlite3", "statistics", "sys", "time", "zlib", "zoneinfo"}
 # The local web view may listen on this device, in one file, and read an address. It may not connect to anything.
 ONLY_IN = {"serve.py": {"threading": None,
                         "http.server": {"BaseHTTPRequestHandler", "HTTPServer", "ThreadingHTTPServer"}},

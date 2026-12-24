@@ -106,7 +106,7 @@ It never holds a client's rows, because `today.html` is outside the folders the 
 | `episodes.py` | Episodic | One record per engagement run: counts only, for drift |
 | `procedural.py` | Procedural | How often each rule fired, and how often outcomes confirmed or contradicted it |
 | `learner.py` | Learned | An online logistic model per offer over hashed features (2^16) |
-| `search.py` | Working | Best-first search with a step budget and a cap on findings started |
+| `search.py` | Working | Best-first search on a heap, with a step budget and a cap on findings started |
 | `deliberation.py` | Deliberative | Checks, the main doubt and what would change it |
 
 **Pseudonyms.** A subject id is `HMAC-SHA256(workspace secret, kind + client + value)`, cut to 20 hex
@@ -157,8 +157,11 @@ recipient is stored.
 **The approval queue.** A proposal stores its payload and the payload's sha256. Approval must quote
 that hash, so a person approves exactly what they read. A blocked proposal, one with a violation,
 cannot be approved; fixing it means running the engagement again. A rerun with different content
-supersedes the earlier pending or blocked proposal of the same kind. A rerun with the same content
-adds nothing. Proposals expire after 7 days.
+supersedes the earlier proposal of the same kind, an approved one that was not sent yet included,
+because its files have been replaced. A rerun with the same content adds nothing. Proposals and
+approvals expire after 7 days, or when their files are deleted. A person can still report a send
+they made while the approval held; the log says it was reported late. Every change of state names
+the state it was read in, so two commands at once can't both decide.
 
 **The audit log.** Every proposal, approval, rejection, execution, outcome and change of terms is
 appended to a hash-chained log. `revenue-os audit` verifies the chain and exits 4 if it is broken.
@@ -187,8 +190,13 @@ The **Profit and ROI Evidence Memorandum** states only what the evidence support
 - Public use needs the client's written permission and a second person's review of that exact
   memorandum (`publish.py`). `memo --public` exits 3 otherwise.
 
-**Retention.** Raw client files and deliverables are deleted 7 days after the file was received.
-Delivery never extends that. The memory keeps counts, pseudonyms and facts with their own expiry.
+**All or nothing.** What a run, an outcome, a send, a change of terms or a payment match writes to the
+database is saved in one piece (`rhns/store.py` `Database.together`), its audit entry included.
+
+**Retention.** Clients are promised that raw files and deliverables are deleted within 7 days of
+receipt. The workspace keeps them 6, so a purge once a day always meets the promise. The clock
+starts at the first run on a file and is on record before the file is copied. Delivery never extends
+it, and neither does running the same file again; after it, the file can't be run. The memory keeps counts, pseudonyms and facts with their own expiry.
 `run`, `today` and `backup` purge before they start, so a workspace that is used stays clean.
 `revenue-os purge` does it on demand.
 
@@ -243,8 +251,8 @@ $REVENUE_OS_HOME/                 owner-only (0700)
   today.html                      what needs the founder, as of the last `today`
   backups/                        checked copies of the database and key (or in `backup_folder`)
   engagements/<ENGAGEMENT-ID>/
-    input/                        a copy of the client's file (deleted after 7 days)
-    out/                          the client deliverables (deleted after 7 days)
+    input/                        a copy of the client's file (deleted within 7 days)
+    out/                          the client deliverables (deleted within 7 days)
     report.json                   findings, decisions, checks, proposals
     founder-brief.md              decisions, main doubts and cross-offer links for the founder
 ```

@@ -18,16 +18,16 @@ from . import publish
 from .approvals import ApprovalError, now_utc
 from .backup import KEEP, backup, restore
 from .daily import today, today_text
-from .engine import (DECISIONS, OFFERS, SETTINGS, RunError, Workspace, approve, check_message, findings,
-                     mark_executed, purge, record_outcome, run, status, write_queue_page)
+from .engine import (DECISIONS, DEFAULT_HOME, OFFERS, SETTINGS, RunError, Workspace, approve, check_message,
+                     default_home, findings, mark_executed, purge, record_outcome, run, set_terms, shell_word, status,
+                     with_home, write_queue_page)
 from .evidence import Level
 from .forget import about, forget
-from .intake import look, run_all, shell_word
+from .intake import look, run_all
 from .outcomes import OUTCOMES, OutcomeError, memorandum_text
 from .payments import payments, payments_text, reconcile
 from .progress import progress, progress_text, record
-
-DEFAULT_HOME = "~/.garcar-revenue-os"
+from .rhns.graph import ts
 
 
 def parse_now(value: str | None) -> datetime | None:
@@ -49,8 +49,8 @@ def add_file_options(r):
 
 def add_offer_options(r):
     r.add_argument("--scope-confirmed", action="store_true",
-                   help="lien notices: the client confirmed private commercial jobs, hired by a contractor, "
-                        "prime contract 2022 or later")
+                   help="lien notices: the client confirmed private commercial jobs with no payment bond, hired by a "
+                        "contractor, prime contract 2022 or later")
     r.add_argument("--stale-after-days", type=float, help="lead review: the team's own limit for an open lead")
     r.add_argument("--response-target-minutes", type=float, help="lead review: the team's own response target")
     r.add_argument("--most-recent", action="store_true", help="lead review: over 50 records, review the 50 newest")
@@ -205,15 +205,22 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def home_of(args) -> Path:
-    return Path(args.home or os.environ.get("REVENUE_OS_HOME") or DEFAULT_HOME).expanduser()
+    return Path(args.home).expanduser() if args.home else default_home()
 
 
 def emit(args, data, text: str):
-    print(json.dumps(data, indent=2, sort_keys=True, default=str) if args.json else text)
+    print(json.dumps(data, indent=2, sort_keys=True, default=str) if args.json else with_home(home_of(args), text))
+
+
+def as_run(args) -> str:
+    """The time options of the command that was run, to print it again."""
+    return ("" if args.tz == "America/Chicago" else " --tz %s" % shell_word(args.tz)) + (
+        " --now %s" % ts(args.now) if args.now else "")
 
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    os.umask(0o077)  # every file this program writes is for its owner only
     try:
         if args.command == "restore":  # before anything opens, and so creates, a workspace there
             return cmd_restore(args)
@@ -222,7 +229,7 @@ def main(argv=None) -> int:
         with Workspace(home_of(args)) as ws:
             return COMMANDS[args.command](ws, args)
     except (RunError, OutcomeError, ApprovalError, ValueError) as e:
-        print("revenue-os: %s" % e, file=sys.stderr)
+        print("revenue-os: %s" % with_home(home_of(args), str(e)), file=sys.stderr)
         return 2
 
 
@@ -303,7 +310,7 @@ def cmd_progress(ws, args) -> int:
         emit(args, {**seen, "recorded": done}, "Recorded %d outcome%s." % (len(done), "" if len(done) == 1 else "s"))
         return 0
     command = "revenue-os progress %s --client %s%s" % (
-        shell_word(args.file), shell_word(seen["client"]), "" if args.tz == "America/Chicago" else " --tz " + args.tz)
+        shell_word(args.file), shell_word(seen["client"]), as_run(args))
     emit(args, seen, progress_text(seen, command))
     return 0
 
@@ -320,7 +327,7 @@ def cmd_payments(ws, args) -> int:
     command = "revenue-os payments %s" % shell_word(args.file)
     command += " --client %s" % shell_word(seen["client"]) if seen["client"] else ""
     command += "".join(" --pick %s" % shell_word(p) for p in args.pick)
-    command += "" if args.tz == "America/Chicago" else " --tz " + args.tz
+    command += as_run(args)
     emit(args, seen, payments_text(seen, command))
     return 0
 
@@ -367,7 +374,7 @@ def cmd_queue(ws, args) -> int:
     if action == "approve":
         p = approve(ws, args.id, by=args.by, sha256=args.sha256, at=at, note=args.note)
         message = "Approved %s. Now do it yourself, then run: revenue-os queue executed %s --by %s" % (
-            p["id"], p["id"], args.by)
+            p["id"], p["id"], shell_word(args.by))
     elif action == "reject":
         p = ws.queue.reject(args.id, by=args.by, at=at, note=args.note)
         message = "Rejected %s." % p["id"]
@@ -394,10 +401,7 @@ def cmd_terms(ws, args) -> int:
              if getattr(args, k) is not None}
     if not terms:
         raise ValueError("Give at least one term to set, e.g. --direct-cost 97.")
-    e = ws.ledger.set_terms(args.engagement, **terms)
-    ws.queue.audit.append(now_utc().strftime("%Y-%m-%dT%H:%M:%SZ"), args.by.strip() or "founder", "terms",
-                          args.engagement, terms)
-    ws.db.commit()
+    e = set_terms(ws, args.engagement, by=args.by, **terms)
     emit(args, e, "Terms for %s: %s" % (args.engagement, ", ".join("%s=%s" % kv for kv in sorted(terms.items()))))
     return 0
 

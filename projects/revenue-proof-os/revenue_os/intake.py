@@ -12,26 +12,39 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from .engine import OFFERS, RunError, Workspace, base_decision, open_cycle, perceive, run, summary_text
+from .engine import (OFFERS, RunError, Workspace, base_decision, contact_columns, open_cycle, perceive, run,
+                     shell_word, summary_text)
 from .offers import lead_review as lr
+from .rhns.graph import ts
 
 ORDER = ("missed_calls", "lien_notices", "receivables", "lead_review")
 READ_AS = {"missed_calls": "a call log", "lien_notices": "an invoice list", "receivables": "an invoice list"}
 LEAD_COLUMNS = ("owner", "next_action", "created", "status", "contact_timestamp")
 BEFORE = {
-    "lien_notices": "Texas only. Get the client's written confirmation that each job is private commercial work, that "
-                    "a contractor hired them, and that the prime contract is from 2022 or later; then add "
-                    "--scope-confirmed.",
+    "lien_notices": "Texas only. Get the client's written confirmation that each job is private commercial work with "
+                    "no payment bond, that a contractor hired them, and that the prime contract is from 2022 or later; "
+                    "then add --scope-confirmed.",
     "lead_review": "Confirm the scope with the team, and use their own limits: --stale-after-days and "
                    "--response-target-minutes.",
 }
 
 
-def shell_word(text) -> str:
-    """The text as one word for a shell, so a printed command can be pasted as it is."""
-    text = str(text)
-    plain = text and all(c.isascii() and (c.isalnum() or c in "@%+=:,./-_") for c in text)
-    return text if plain else "'%s'" % text.replace("'", "'\"'\"'")
+def as_flags(offer: str, options: dict, *, now: datetime | None = None, tz: str = "America/Chicago") -> str:
+    """The options that shaped this preview, as `run` takes them, so running it gives what was shown."""
+    names = {"lien_notices": ("scope_confirmed",),
+             "lead_review": ("select", "stale_after_days", "response_target_minutes", "assign_within_minutes", "backup",
+                             "review_cadence")}.get(offer, ())
+    out = []
+    for name in names:
+        value = options.get(name)
+        if name in ("select", "scope_confirmed"):
+            out += [{"select": "--most-recent", "scope_confirmed": "--scope-confirmed"}[name]] if value else []
+        elif value is not None:
+            out.append("--%s %s" % (name.replace("_", "-"), shell_word(value)))
+    out += ["--budget %d" % options["budget"]] if options.get("budget", 20000) != 20000 else []
+    out += ["--tz %s" % shell_word(tz)] if tz != "America/Chicago" else []
+    out += ["--now %s" % ts(now)] if now else []
+    return "".join(" " + flag for flag in out)
 
 
 def not_a_lead_list(text: str) -> str | None:
@@ -41,8 +54,7 @@ def not_a_lead_list(text: str) -> str | None:
     except ValueError as e:
         return str(e)
     known = [k for k in LEAD_COLUMNS if lr.column(headers, lr.ALIASES[k]) is not None]
-    keys = [lr.normalize_header(h) for h in headers]
-    contact = lr.column(headers, lr.NAME) is not None or any("phone" in k or "email" in k for k in keys)
+    contact = lr.column(headers, lr.NAME) is not None or any(contact_columns(headers))
     if contact and len(known) >= 2:
         return None
     return "No lead columns found. The list needs a name, phone or email, and at least two of: owner, next step, " \
@@ -78,7 +90,8 @@ def look(ws: Workspace, *, path, client: str, now: datetime | None = None, tz: s
         confirmed = offer == "lien_notices" and bool(cycle.options.get("scope_confirmed"))
         item = {"offer": offer, "name": name, "needs": needs, "before": None if confirmed else BEFORE.get(offer),
                 "shows": None, "decisions": None, "command": "revenue-os run %s %s --client %s%s" % (
-                    offer, shell_word(path), shell_word(cycle.client), " --scope-confirmed" if confirmed else "")}
+                    offer, shell_word(path), shell_word(cycle.client),
+                    as_flags(offer, cycle.options, now=now, tz=tz))}
         if perceived is not None and perceived.status != "ok":
             item["shows"] = perceived.message
         elif perceived is not None:

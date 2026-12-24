@@ -87,12 +87,23 @@ class ClaimContext:
     extra: dict = field(default_factory=dict)
 
 
-_NEGATION = re.compile(r"\b(no|not|never|cannot|can't|cant|won't|don't|doesn't|isn't|without|nor)\b[^.!?]{0,40}$",
-                       re.I)
+# Where one statement ends and another begins, so that "No upfront fee; we guarantee results" is not read as "no
+# guarantee": the end of a sentence or clause, a blank line or a new list item, or a joining word and a new subject.
+_NEW_STATEMENT = re.compile(r"[.!?;:\u2013\u2014]|\s-+\s|\n\s*[\n*\u2022-]|\bbut\b"
+                            r"|(?:,|\band\b|\bso\b|\byet\b|\bbecause\b)\s*"
+                            r"(?:we|i|you|they|it|our|your|this|garcar)\b", re.I)
+_NEGATION = re.compile(r"\b(no|not|never|cannot|can't|cant|won't|don't|doesn't|isn't|without|nor)\b.{0,40}$",
+                       re.I | re.S)
 
 
 def _negated(text: str, start: int) -> bool:
-    return bool(_NEGATION.search(text[max(0, start - 60):start]))
+    before = text[max(0, start - 60):start].replace("\u2019", "'")
+    return bool(_NEGATION.search(_NEW_STATEMENT.split(before)[-1]))
+
+
+def _asserted(rx, text: str):
+    """The first match that is not negated. A caveat early in a message excuses only itself."""
+    return next((m for m in rx.finditer(text) if not _negated(text, m.start())), None)
 
 
 RULES = (
@@ -136,11 +147,8 @@ def check_claims(text: str, ctx: ClaimContext | None = None) -> list[Violation]:
     for name, rx, negatable, msg in _COMPILED:
         if name == "false_urgency" and ctx.real_deadline:
             continue
-        for m in rx.finditer(text):
-            if negatable and _negated(text, m.start()):
-                continue
+        if m := _asserted(rx, text) if negatable else rx.search(text):
             found.append(Violation(name, msg, m.group(0)))
-            break
     if (m := _ROI.search(text)) and not (ctx.direct_cost and ctx.direct_cost > 0):
         found.append(Violation("roi_without_cost", "No ROI figure without a documented direct program cost above zero.",
                                m.group(0)))
@@ -149,10 +157,10 @@ def check_claims(text: str, ctx: ClaimContext | None = None) -> list[Violation]:
                                                    "caused the return.", m.group(0)))
     if (m := _PROFIT.search(text)) and not ctx.margin_evidence:
         found.append(Violation("profit_without_margin", "No profit figure without margin evidence.", m.group(0)))
-    if (m := _INCREMENTAL.search(text)) and not _negated(text, m.start()) and ctx.attribution_tier < 2:
+    if (m := _asserted(_INCREMENTAL, text)) and ctx.attribution_tier < 2:
         found.append(Violation("incremental_below_tier_2", "No incremental or causal language below attribution "
                                                            "tier 2.", m.group(0)))
-    if (m := _VERIFIED.search(text)) and not _negated(text, m.start()) and ctx.evidence != Level.VERIFIED:
+    if (m := _asserted(_VERIFIED, text)) and ctx.evidence != Level.VERIFIED:
         found.append(Violation("verified_without_evidence", "No \"verified\" or \"proven\" without verified "
                                                             "evidence.", m.group(0)))
     if ctx.public and not (ctx.client_permission and ctx.reviewer_approved):
@@ -197,7 +205,7 @@ def check_outreach(text: str, *, purpose: str, sender: str | None, contact: Cont
                          r"|\bunsubscribe\b|\bopt[- ]out\b|\bwon'?t (?:write|contact|email) (?:you )?again\b",
                          text, re.I):
             found.append(Violation("no_decline_path", "Prospecting must give a plain way to decline."))
-        if (m := _EARNINGS.search(text)) and not _negated(text, m.start()):
+        if m := _asserted(_EARNINGS, text):
             found.append(Violation("earnings", "No earnings or recovery figures when selling an offer.", m.group(0)))
         if sent_today >= daily_limit:
             found.append(Violation("daily_limit", "Prospecting is limited to %d messages a day; no bulk sending."

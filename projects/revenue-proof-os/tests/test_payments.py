@@ -179,7 +179,7 @@ def test_the_command(ws, tmp_path, capsys):
     base += ["--pick", eid + "=ch_0002"]
     assert cli.main(base) == 0
     text = capsys.readouterr().out
-    assert "1 match, $97.00" in text and "--pick %s=ch_0002 --record" % eid in text
+    assert "1 match, $97.00" in text and "--pick %s=ch_0002 --now 2027-01-13T15:00:00Z --record" % eid in text
     sha = text.split("--record ")[1].split()[0]
     assert cli.main(base + ["--record", sha]) == 2, "a recording names the person"
     assert cli.main(base + ["--record", sha, "--by", "founder"]) == 0

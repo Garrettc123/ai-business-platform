@@ -11,19 +11,20 @@ ROI Evidence Memorandum:
 and the memorandum states a figure only when its evidence exists:
     no ROI without a direct program cost above zero; no profit without margin evidence;
     no "incremental" below attribution tier 2; no "verified" without verified evidence;
-    no public use without the client's permission and a reviewer's approval.
+    no public use without the client's permission and a second person's review.
 Missing figures are printed as "Not stated" with the reason, never estimated.
 """
 from __future__ import annotations
 
 import json
+import math
 import shutil
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from .evidence import Level
-from .rhns.graph import ts
+from .rhns.graph import from_ts, ts
 
 OUTCOMES = {
     "paid": (True, "money received"),
@@ -41,7 +42,8 @@ ATTRIBUTION = {0: "none: outcomes are listed, not attributed",
                1: "traceable: each outcome follows an approved action on the same record",
                2: "comparative: measured against a documented baseline",
                3: "controlled: measured against a randomized holdout"}
-RETENTION_DAYS = 7
+RETENTION_DAYS = 7   # what clients are promised: their file is deleted within this many days of receipt
+KEPT_DAYS = 6        # how long it is kept, so that a purge once a day always keeps the promise
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS engagements (
     id TEXT PRIMARY KEY, client TEXT NOT NULL, offer TEXT NOT NULL, created_at TEXT NOT NULL, tz TEXT NOT NULL,
@@ -73,15 +75,22 @@ class Ledger:
     # ---- engagements
     def open_engagement(self, *, eid: str, client: str, offer: str, at: datetime, tz: str, folder: str,
                         input_sha256: str, summary: dict) -> dict:
-        # The retention clock starts when the file is received: raw records are deleted RETENTION_DAYS later,
-        # whether or not the deliverable has gone out. A rerun of the same engagement keeps the first date.
+        # The retention clock starts when the file is received, whether or not the deliverable has gone out, and
+        # running the same file again, on a later day or for another offer, never restarts it.
         self.db.execute("INSERT INTO engagements(id, client, offer, created_at, tz, folder, input_sha256, summary, "
                         "purge_after) VALUES (?,?,?,?,?,?,?,?,?) "
                         "ON CONFLICT(id) DO UPDATE SET summary=excluded.summary",
                         (eid, client, offer, ts(at), tz, folder, input_sha256, json.dumps(summary, sort_keys=True),
-                         ts(at + timedelta(days=RETENTION_DAYS))))
+                         ts(self.received(client, input_sha256, at) + timedelta(days=KEPT_DAYS))))
         self.db.commit()
         return self.engagement(eid)
+
+    def received(self, client: str, input_sha256: str, at: datetime) -> datetime:
+        """When this client's file first arrived: the first run on it, or `at` when there is none."""
+        first = [from_ts(created) for name, created in self.db.execute(
+            "SELECT client, created_at FROM engagements WHERE input_sha256 = ?", (input_sha256,))
+            if name.strip().lower() == client.strip().lower()]
+        return min(first + [at])
 
     def engagement(self, eid: str) -> dict:
         cur = self.db.execute("SELECT * FROM engagements WHERE id = ?", (eid,))
@@ -105,6 +114,9 @@ class Ledger:
         if "margin" in terms and terms["margin"] is not None and not (terms.get("margin_evidence") or
                                                                       self.engagement(eid)["margin_evidence"]):
             raise OutcomeError("Give the margin's evidence too (where the number comes from).")
+        for k, name in (("fee", "fee"), ("direct_cost", "direct cost")):
+            if terms.get(k) is not None and not (math.isfinite(terms[k]) and terms[k] >= 0):
+                raise OutcomeError("The %s must be an amount of zero or more." % name)
         if "attribution_tier" in terms and terms["attribution_tier"] not in ATTRIBUTION:
             raise OutcomeError("Attribution tier is 0, 1, 2 or 3.")
         self.engagement(eid)
@@ -113,7 +125,7 @@ class Ledger:
         self.db.commit()
         return self.engagement(eid)
 
-    def delivered(self, eid: str, at: datetime, retention_days: int = RETENTION_DAYS) -> dict:
+    def delivered(self, eid: str, at: datetime, retention_days: int = KEPT_DAYS) -> dict:
         """Record delivery. Delivery never extends retention: the purge date stays the earlier of the two."""
         self.engagement(eid)
         until = ts(at + timedelta(days=retention_days))
@@ -127,8 +139,17 @@ class Ledger:
                level: Level = Level.OBSERVED, amount: float | None = None, note: str = "") -> dict:
         if outcome not in OUTCOMES:
             raise OutcomeError("Outcome must be one of: %s" % ", ".join(OUTCOMES))
+        if amount is not None and not math.isfinite(amount):
+            raise OutcomeError("The amount must be a number.")
         if outcome in REVENUE and (amount is None or amount <= 0):
             raise OutcomeError("A %s outcome needs the amount received." % outcome)
+        if outcome in REVENUE:  # "paid" and "recovered" both add to revenue: one receipt must not count twice
+            already = self.db.execute("SELECT outcome FROM outcomes WHERE engagement = ? AND finding_key = ? AND "
+                                      "outcome != ? AND outcome IN (%s)" % ",".join("?" * len(REVENUE)),
+                                      (engagement, finding_key, outcome, *REVENUE)).fetchone()
+            if already:
+                raise OutcomeError("Money is already recorded for this finding, as %s. Recording it again would count "
+                                   "it twice." % already[0])
         if not evidence.strip():
             raise OutcomeError("Say where this outcome is recorded (a payment record, an invoice, a note).")
         if level in (Level.RECONCILED, Level.VERIFIED) and outcome in REVENUE and "payment" not in evidence.lower() \

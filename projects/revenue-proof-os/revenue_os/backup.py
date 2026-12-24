@@ -2,7 +2,7 @@
 
 A backup is one folder holding a consistent copy of the database, the workspace key and a manifest
 of their sha256s. It is checked by opening the copy before it counts as a backup. The client files
-and deliverables are left out on purpose: they are deleted 7 days after receipt, and a copy in a
+and deliverables are left out on purpose: they are deleted within 7 days of receipt, and a copy in a
 backup would outlive that promise. After a restore, a file still being worked on is run again.
 
 `backup` purges first and keeps the newest copies, so one scheduled command does both daily jobs.

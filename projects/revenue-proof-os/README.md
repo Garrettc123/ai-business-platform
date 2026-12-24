@@ -90,7 +90,7 @@ approvals, what you sent and what happened. It listens on that device only, and 
 | `permission ENGAGEMENT --evidence --by [--withdraw]` | Record a client's written permission for public use, or that they took it back |
 | `review ENGAGEMENT --sha256 --by` | A second person approves that exact memorandum. Refused for anyone who worked on the engagement. A changed figure cancels it |
 | `settings` | Business name, sender, payment link (runtime only, never in source) |
-| `purge` | Delete raw client files past the 7-day retention, expired memory and stale proposals |
+| `purge` | Delete raw client files that are due (6 days after receipt, so a daily run keeps the 7-day promise), expired memory and stale proposals |
 | `check FILE --purpose P` | Hold a message you wrote to the claims and outreach rules (exit 1 if it fails). Prospecting stops at 20 passing messages a day |
 | `audit` | Verify the hash-chained audit log (exit 4 if broken) |
 | `status` | Workspace overview: engagements, queue, first-pass approvals, memory, learned layer, rules to review |
@@ -106,8 +106,11 @@ Add `--json` before the command for machine-readable output. The workspace lives
   "verified" without verified evidence, ROI without a direct cost or below attribution tier 2,
   profit without margin evidence, causal language below attribution tier 2, or public use without
   permission and review. `revenue-os check` holds any message a person writes to the same rules.
-- Raw client files are deleted 7 days after receipt; delivery never extends that.
-- Memory is per client: one client's records never inform another's.
+- Raw client files are deleted within 7 days of receipt, as long as any command that purges runs daily.
+  Neither delivery nor running the same file again extends that.
+- Memory is per client: one client's records never inform another's. The one thing shared is the learned
+  layer: per offer, a few weights on the kind of finding and its flags, never a name, number or amount.
+- What a command saves is saved whole or not at all.
 - A newer file proves only what it says. An invoice marked paid can be recorded as paid, once a person
   names the sha256 of what they read. One with nothing owed, or missing from the list, is left to a person.
 - The learned layer reports only until it has 20 positive and 50 negative outcomes, and then may
@@ -119,7 +122,7 @@ Each rule, the code that enforces it and its test: [foundation/GOVERNANCE.md](fo
 
 ```bash
 cd projects/revenue-proof-os
-python -m pytest -q        # 233 tests, including golden parity with the published browser tools
+python -m pytest -q        # 299 tests, including golden parity with the published browser tools
 python -m flake8 .         # max line length 120
 ```
 

@@ -6,7 +6,7 @@ tests/golden/lien_core.json holds vectors produced by running that JavaScript mo
 tests/test_lien_parity.py checks this port against every one of them.
 
 Scope, exactly as the tool states it: Texas Property Code ch. 53, private NON-residential
-projects, claimants other than the original contractor, prime contracts signed in 2022 or later.
+projects with no payment bond, claimants other than the original contractor, prime contracts signed in 2022 or later.
     Notice:    s.53.056(a-1)(1), the 15th day of the 3rd month after the month of the work.
     Affidavit: s.53.052(b), the 15th day of the 4th month after the month the claimant last
                provided labor or materials.
@@ -263,6 +263,21 @@ def group_jobs(invoices: list, today: str) -> list:
 
 
 # ---- Back office: findings for the RHNS engine (not part of the browser port) ---------------
+
+def unassigned(invoices: list) -> list:
+    """Unpaid invoices with no contractor or no job named: the calendar rule works job by job, so it says nothing
+    about these. They are reported, never taken as having no date."""
+    return [i for i in invoices if not i.get("job") or not i.get("contractor")]
+
+
+def unassigned_text(rows: list) -> str:
+    missing = {"contractor": not all(i.get("contractor") for i in rows), "job": not all(i.get("job") for i in rows)}
+    return "No date worked out for %d invoice%s (%s): the file doesn't name the %s. Row%s %s. Each may still have a " \
+           "notice due, so add the missing names and run the file again." % (
+               len(rows), "" if len(rows) == 1 else "s", money_text(sum(i["amount"] for i in rows)),
+               " or the ".join(k for k, gone in missing.items() if gone), "" if len(rows) == 1 else "s",
+               ", ".join(str(i["row"]) for i in rows[:20]) + (" and more" if len(rows) > 20 else ""))
+
 
 def money_text(x: float) -> str:
     return "${:,.2f}".format(x)

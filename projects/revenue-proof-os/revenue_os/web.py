@@ -46,8 +46,9 @@ MAX_BODY = MAX_FILE + 20_000
 HOLD_SECONDS = 15 * 60
 MAX_HELD = 3
 MORE = """body{overflow-wrap:anywhere}nav{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 20px}nav a{padding:8px 0}
-label{display:block;margin:12px 0 4px;font-weight:600}input,select,textarea{font:16px system-ui,sans-serif;
-width:100%;box-sizing:border-box;padding:10px;border:1px solid #b9c1ce;border-radius:8px;background:#fff}
+label{display:block;margin:12px 0 4px;font-weight:600}input,select,textarea{margin-top:4px;
+font:16px system-ui,sans-serif;width:100%;box-sizing:border-box;padding:10px;border:1px solid #b9c1ce;
+border-radius:8px;background:#fff}
 input[type=checkbox]{width:22px;height:22px;vertical-align:middle;margin:0 8px 0 0}label.tick{font-weight:400}
 button,.button{display:inline-block;font:600 16px system-ui,sans-serif;padding:12px 18px;margin:14px 8px 0 0;
 border:0;border-radius:8px;background:#1f5fbf;color:#fff;text-decoration:none}button.quiet{background:#e6e9ef;
@@ -209,13 +210,13 @@ def read_form(kind: str, body: bytes) -> dict:
 
 
 def field(label: str, name: str, value: str = "", more: str = "") -> str:
-    return "<label for=\"%s\">%s</label><input id=\"%s\" name=\"%s\" value=\"%s\" %s>" % (
-        esc(name), esc(label), esc(name), esc(name), esc(value), more)
+    """A box to type in. The label wraps it, so each names its own box however many forms a page has."""
+    return "<label>%s<input name=\"%s\" value=\"%s\" %s></label>" % (esc(label), esc(name), esc(value), more)
 
 
 def choice(label: str, name: str, options: list, picked: str = "", more: str = "") -> str:
-    return "<label for=\"%s\">%s</label><select id=\"%s\" name=\"%s\" %s>%s</select>" % (
-        esc(name), esc(label), esc(name), esc(name), more, "".join("<option value=\"%s\"%s>%s</option>" % (
+    return "<label>%s<select name=\"%s\" %s>%s</select></label>" % (
+        esc(label), esc(name), more, "".join("<option value=\"%s\"%s>%s</option>" % (
             esc(v), " selected" if v == picked else "", esc(text)) for v, text in options))
 
 
@@ -399,7 +400,7 @@ def outcome_form(app, ws, form):
 
 def upload_page(app, ws, form):
     return app.page("Add a file", form_to(
-        "/upload", "<label for=\"file\">The CSV file</label><input id=\"file\" type=\"file\" name=\"file\" required>"
+        "/upload", "<label>The CSV file<input type=\"file\" name=\"file\" required></label>"
         + choice("What to do with it", "use", list(USES.items()), form.get("use", "intake"))
         + field("The client's business name (leave empty for our own payments)", "client", form.get("client", ""),
                 "autocomplete=\"off\""), "Look at it", upload=True)
@@ -454,8 +455,9 @@ def _intake(app, seen, same) -> str:
     fits = {i["offer"] for i in seen["fits"]}
     ask = ""
     if "lien_notices" in fits:
-        ask += tick("The client confirmed in writing: private commercial jobs in Texas, hired by a contractor, prime "
-                    "contract from 2022 or later. Without this, the notices stay blocked.", "scope_confirmed")
+        ask += tick("The client confirmed in writing: private commercial jobs in Texas with no payment bond, hired by "
+                    "a contractor, prime contract from 2022 or later. Without this, the notices stay blocked.",
+                    "scope_confirmed")
     if "lead_review" in fits:
         ask += field("The team's own limit for an open lead, in days", "stale_after_days", "", "inputmode=\"decimal\"")
         ask += field("The team's own response target, in minutes", "response_target_minutes", "",

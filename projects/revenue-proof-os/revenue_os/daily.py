@@ -23,11 +23,11 @@ from . import render
 from .approvals import APPROVED, BLOCKED, EXECUTED, EXPIRED, PENDING, now_utc
 from .backup import last_backup
 from .engine import (FORGOTTEN, NEEDS_HUMAN, NEGATIVE, OFFERS, POSITIVE, PROSPECTING_DAILY_LIMIT, RECOVER_NOW,
-                     Workspace, findings, prospecting_passed, purge, zone_of)
-from .intake import shell_word
+                     Workspace, findings, prospecting_passed, purge, shell_word, with_home, zone_of)
 from .offers.lien_notices import day_text
 from .offers.missed_calls import local_text
 from .rhns.graph import from_ts, ts
+from .rhns.store import private
 
 NOW, TODAY, WEEK, LATER = "now", "today", "this week", "when you can"
 BANDS = (NOW, TODAY, WEEK, LATER)
@@ -67,21 +67,31 @@ def today(ws: Workspace, *, now: datetime | None = None, tz: str = "America/Chic
 
     engagements = [e for e in ws.ledger.engagements() if e["client"] != FORGOTTEN]
     final = {(o["engagement"], o["finding_key"]) for o in ws.ledger.outcomes() if o["outcome"] in POSITIVE + NEGATIVE}
-    newest_file, newest_offer = {}, {}
+    newest_file, newest_offer, first_run, lien_jobs = {}, {}, {}, {}
     for e in engagements:  # oldest first, so the newest engagement wins
-        newest_file[(e["client"].lower(), e["offer"], e["input_sha256"])] = e["id"]
+        same = (e["client"].lower(), e["offer"], e["input_sha256"])
+        newest_file[same] = e["id"]
         newest_offer[(e["client"].lower(), e["offer"])] = e["id"]
+        first_run.setdefault(same, from_ts(e["created_at"]))
+    for e in reversed(engagements):  # newest first: the newest file that lists a job says what its date is
+        if e["offer"] == "lien_notices":
+            seen = lien_jobs.setdefault(e["client"].lower(), set())
+            e["mail_by"] = _lien_dates(ws, e, seen)
+            seen |= _jobs(ws, e["id"])
     deleted: dict = {}
     for e in engagements:
         if e["purged_at"] and now - from_ts(e["purged_at"]) < timedelta(days=1):
             deleted.setdefault(e["client"], []).append(e["id"])
-        if newest_file[(e["client"].lower(), e["offer"], e["input_sha256"])] != e["id"]:
+        same = (e["client"].lower(), e["offer"], e["input_sha256"])
+        if newest_file[same] != e["id"]:
             continue  # the same file was run again on a later day
-        _engagement(ws, e, now, zone, final, newest_offer[(e["client"].lower(), e["offer"])] == e["id"], add)
+        # The turnaround was promised from the day the file came in, not from the day it was run again.
+        _engagement(ws, e, first_run[same], now, zone, final, newest_offer[same[:2]] == e["id"], add)
 
     for client, eids in sorted(deleted.items()):
-        add("Delete your other copies of what %s sent" % client, "The workspace deleted its copy after 7 days (%s). "
-            "Email, downloads and sent files are yours to delete." % ", ".join(eids), [], overdue=True)
+        add("Delete your other copies of what %s sent" % client, "The workspace has deleted its copy (%s). Email, "
+            "downloads and sent files are yours to delete, within 7 days of receiving them." % ", ".join(eids), [],
+            overdue=True)
 
     items.sort(key=lambda i: (BANDS.index(i["band"]), not i["first"], i["due"] or "9", i["engagement"] or ""))
     local = now.astimezone(zone)
@@ -97,12 +107,11 @@ def today(ws: Workspace, *, now: datetime | None = None, tz: str = "America/Chic
     return {**result, "page": str(path)}
 
 
-def _engagement(ws, e, now, zone, final, newest, add):
+def _engagement(ws, e, created, now, zone, final, newest, add):
     eid, name, client = e["id"], OFFERS[e["offer"]]["name"], e["client"]
-    created = from_ts(e["created_at"])
     delivered = from_ts(e["delivered_at"]) if e["delivered_at"] else None
     kept_until = from_ts(e["purge_after"])
-    mail_by = _lien_dates(ws, e) if e["offer"] == "lien_notices" and newest else {}
+    mail_by = e.get("mail_by", {})
     proposals = ws.queue.list(engagement=eid)
     show = lambda p: "revenue-os queue show %s" % p["id"]                        # noqa: E731
     done = lambda p: "revenue-os queue executed %s --by YOUR_NAME" % p["id"]     # noqa: E731
@@ -126,6 +135,10 @@ def _engagement(ws, e, now, zone, final, newest, add):
                 due=due, e=e)
         elif send["status"] == BLOCKED:
             add("Unblock %s for %s" % (kind, client), " ".join(send["violations"]), [show(send)], due=due, e=e)
+        elif send["status"] == EXPIRED and send["decided_at"] and not sent and now - created < MISSED_FOR:
+            add("Did you send %s to %s?" % (kind, client), "You approved it, and the approval has run out. If you sent "
+                "it, record it. If not, ask for a new export, or tell them it's closed.", [show(send), done(send)],
+                due=due, e=e)
         elif send["status"] == EXPIRED and not sent and now - created < MISSED_FOR:
             add("Never sent to %s: %s" % (client, kind), "The proposal expired. Ask for a new export, or tell them "
                 "it's closed.", [], due=due, e=e)
@@ -165,7 +178,9 @@ def _engagement(ws, e, now, zone, final, newest, add):
         if delivered and timedelta(0) <= _end_of(d, zone) - now <= timedelta(days=LIEN_DAYS):
             add("%s has %d job%s with a lien notice to mail by %s" % (client, jobs, "" if jobs == 1 else "s",
                                                                       day_text(d)),
-                "The client mails it. Check that they have the draft and the date.",
+                "The client mails it. Check that they have the draft and the date." + (
+                    "" if newest else " Their newer file doesn't list %s: ask whether it was paid." % (
+                        "this job" if jobs == 1 else "these jobs")),
                 ["revenue-os findings %s" % eid], due=_end_of(d, zone), e=e)
 
     if delivered and newest and e["offer"] != "lien_notices" and ASK_AFTER <= now - delivered < ASK_UNTIL:
@@ -190,17 +205,26 @@ def _decisions(ws, eid: str) -> list:
                          (eid,)).fetchall()
 
 
-def _lien_dates(ws, e: dict) -> dict:
+def _jobs(ws, eid: str) -> set:
+    """The pseudonyms of the jobs an engagement has findings on."""
+    return {pid for ids, in ws.db.execute("SELECT identities FROM decisions WHERE engagement = ?", (eid,))
+            for pid in json.loads(ids) if pid.startswith("job:")}
+
+
+def _lien_dates(ws, e: dict, elsewhere: set) -> dict:
     """Mail-by dates and how many jobs each one covers: from the engagement's report while it exists, so a
-    date that has passed still counts against an undelivered engagement, and from memory after that."""
+    date that has passed still counts against an undelivered engagement, and from memory after that. Jobs
+    listed `elsewhere`, in a newer file, are left to it. A job a newer file leaves out keeps its reminder."""
     eid = e["id"]
+    about = dict((key, set(json.loads(ids))) for key, ids in ws.db.execute(
+        "SELECT finding_key, identities FROM decisions WHERE engagement = ?", (eid,)))
     closed = {o["finding_key"] for o in ws.ledger.outcomes(eid) if o["outcome"] in POSITIVE + NEGATIVE}
     if (ws.home / e["folder"] / "report.json").exists():
         days = [d["due"] for d in findings(ws, eid)
-                if d["kind"] in ("notice_due", "notice_upcoming") and d["key"] not in closed]
+                if d["kind"] in ("notice_due", "notice_upcoming") and d["key"] not in closed
+                and not about.get(d["key"], set()) & elsewhere]
     else:
-        done = {pid for key, ids in ws.db.execute("SELECT finding_key, identities FROM decisions WHERE engagement = ?",
-                                                  (eid,)) if key in closed for pid in json.loads(ids)}
+        done = elsewhere | {pid for key, pids in about.items() if key in closed for pid in pids}
         days = [day for pid, day in ws.db.execute("SELECT entity, value FROM kg_facts WHERE kind = 'lien_mail_by' AND "
                                                   "source = ?", (eid,)) if pid not in done]
     return {day: days.count(day) for day in sorted(set(days))}
@@ -213,7 +237,10 @@ def _end_of(day: str, zone) -> datetime:
 
 def write_page(ws: Workspace, result: dict) -> Path:
     path = ws.home / "today.html"
-    path.write_text(render.today_page(result), encoding="utf-8")
+    items = [{**i, "why": with_home(ws.home, i["why"]), "do": [with_home(ws.home, d) for d in i["do"]]}
+             for i in result["items"]]
+    path.write_text(render.today_page({**result, "items": items}), encoding="utf-8")
+    private(path)
     return path
 
 

@@ -26,6 +26,11 @@ MAX_CHARACTERS = 2_000_000
 MAX_ROWS = 5000
 REVIEW_LIMIT = 50
 OPEN = {"new", "open", "pending", "active", "uncontacted", "awaitingresponse", "notcontacted"}
+# Words that say a lead is finished. Anything else, or a blank, is not proof either way, so the paid review calls it
+# unknown and still checks the record. (The free preview counts only OPEN, as the browser page does.)
+NOT_OPEN = {"closed", "closedwon", "closedlost", "won", "lost", "sold", "dead", "archived", "inactive", "converted",
+            "complete", "completed", "done", "cancelled", "canceled", "expired", "disqualified", "unqualified",
+            "notqualified", "notinterested", "donotcontact", "duplicate", "spam", "junk", "trash", "withdrawn"}
 ALIASES = {
     "owner": ["owner", "leadowner", "assignedto", "assignee", "assigneduser", "assignedperson"],
     "next_action": ["nextaction", "nextstep", "followupaction", "nextfollowup"],
@@ -227,21 +232,26 @@ def review(parsed: dict, *, now: datetime, source: str = "leads.csv", tz: str = 
         if select != "most_recent":
             raise ScopeError("The file has %d records; the review covers %d. Agree which %d with the client, "
                              "or choose the %d most recent by created date." % (len(records), limit, limit, limit))
-        dated = sorted(records, key=lambda rl: (created_of(rl[0]) is not None, created_of(rl[0]) or now_utc),
-                       reverse=True)
-        records = dated[:limit]
+        dated = [(t, rl) for t, rl in ((created_of(rl[0]), rl) for rl in records) if t and t <= now_utc]
+        if len(dated) < limit:
+            raise ScopeError("The file has %d records and only %d have a created date that can be read, so the %d most "
+                             "recent can't be told. Agree which %d with the client and send only those."
+                             % (len(records), len(dated), limit, limit))
+        records = [rl for _, rl in sorted(dated, key=lambda d: d[0], reverse=True)[:limit]]
         selection = "the %d most recent of %d records, by created date" % (limit, len(rows))
 
     marked, waits, ages_open = [], [], []
     buckets = dict.fromkeys(AGE_BUCKETS, 0)
-    counts = {"with_owner": 0, "without_owner": 0, "open": 0, "not_open": 0, "with_contact_time": 0,
-              "contact_unknown": 0, "dates_unreadable": 0, "past_stale_limit": 0, "over_response_target": 0}
+    counts = {"with_owner": 0, "without_owner": 0, "open": 0, "not_open": 0, "status_unknown": 0,
+              "with_contact_time": 0, "contact_unknown": 0, "dates_unreadable": 0, "past_stale_limit": 0,
+              "over_response_target": 0}
     created_seen = []
     for r, line in records:
         values = dict(zip(headers, r))
         flags, why = [], []
         status_raw = r[col["status"]] if col["status"] is not None else None
-        is_open = None if status_raw is None else normalize_header(status_raw) in OPEN
+        status_word = normalize_header(status_raw)
+        is_open = True if status_word in OPEN else False if status_word in NOT_OPEN else None
         created = created_of(r)
         created_raw = r[col["created"]] if col["created"] is not None else None
         if created_raw is not None and js_trim(created_raw) and created is None:
@@ -262,8 +272,16 @@ def review(parsed: dict, *, now: datetime, source: str = "leads.csv", tz: str = 
                 counts["without_owner"] += 1
                 flags.append("no_owner")
                 why.append("No owner in the list. Check who has this lead.")
-        if is_open is not None:
-            counts["open" if is_open else "not_open"] += 1
+        if col["status"] is not None:
+            counts["status_unknown" if is_open is None else "open" if is_open else "not_open"] += 1
+        first_raw = js_trim(r[first_col]) if first_col is not None else ""
+        first = parse_timestamp(first_raw, tz) if first_raw else None
+        if first is not None and first > now_utc:
+            why.append("The first response time is after the review date. Check it in the lead system.")
+            if "date_unreadable" not in flags:
+                flags.append("date_unreadable")
+                counts["dates_unreadable"] += 1
+            first, first_raw = None, ""
         age_hours = None
         if created is not None:
             age_hours = (now_utc - created).total_seconds() / 3600
@@ -282,27 +300,26 @@ def review(parsed: dict, *, now: datetime, source: str = "leads.csv", tz: str = 
                     why.append("Open %s since it came in, past the %g-day limit your team chose. Check this record."
                                % (_duration(age_hours * 60), stale_after_days))
         contact_raw = r[col["contact_timestamp"]] if col["contact_timestamp"] is not None else None
-        if contact_raw is not None and js_trim(contact_raw):
+        if first_raw or contact_raw is not None and js_trim(contact_raw):
             counts["with_contact_time"] += 1
             contact = "recorded"
         else:
             counts["contact_unknown"] += 1
             contact = "cannot tell from this list"
-            if contact_raw is not None and is_open is not False:  # other leads have a time; this one does not
+            if (contact_raw is not None or first_col is not None) and is_open is not False:
+                # Other leads have a time; this one does not.
                 flags.append("contact_unknown")
                 why.append("No contact time in the list for this lead. Cannot tell from this list whether anyone "
                            "responded.")
         wait = None
-        if first_col is not None and created is not None:
-            first = parse_timestamp(r[first_col], tz)
-            if first is not None and first >= created:
-                wait = (first - created).total_seconds() / 60
-                waits.append(wait)
-                if response_target_minutes is not None and wait > response_target_minutes:
-                    flags.append("slow_first_response")
-                    counts["over_response_target"] += 1
-                    why.append("First contact recorded %s after the lead came in; your team's target is %s."
-                               % (_duration(wait), _duration(response_target_minutes)))
+        if first is not None and created is not None and first >= created:
+            wait = (first - created).total_seconds() / 60
+            waits.append(wait)
+            if response_target_minutes is not None and wait > response_target_minutes:
+                flags.append("slow_first_response")
+                counts["over_response_target"] += 1
+                why.append("First contact recorded %s after the lead came in; your team's target is %s."
+                           % (_duration(wait), _duration(response_target_minutes)))
         weights = {"no_owner": 3, "no_next_step": 2, "sat_too_long": 2, "slow_first_response": 1,
                    "contact_unknown": 1, "date_unreadable": 1}
         score = sum(weights[f] for f in flags) * (0.5 if is_open is False else 1.0)
@@ -325,6 +342,10 @@ def review(parsed: dict, *, now: datetime, source: str = "leads.csv", tz: str = 
         caveats.append("No age limit was given by the team, so no lead is flagged as waiting too long.")
     if col["status"] is None:
         caveats.append("The list has no status column, so open and closed leads cannot be told apart.")
+    elif counts["status_unknown"]:
+        caveats.append("%d record%s a status that is blank or doesn't say open or closed. Each is reviewed as if it "
+                       "may still be open." % (counts["status_unknown"],
+                                               " has" if counts["status_unknown"] == 1 else "s have"))
     if col["owner"] is None:
         caveats.append("The list has no owner column, so it cannot show who had each lead.")
     count = {

@@ -13,6 +13,7 @@ A budget needs: .remaining() -> int.
 """
 from __future__ import annotations
 
+import heapq
 import time
 
 
@@ -29,22 +30,33 @@ class StepBudget:
 
 def best_first(nodes, budget, *, max_started: int, start_cost: int, priority, deadline: float | None = None,
                on_step=None, clock=time.monotonic) -> dict:
-    frontier = [n for n in nodes if not n.done]
+    """Priorities are read again when a node reaches the top and after each of its own steps, so one that falls
+    while it waits is put back in its place. One that rises is noticed when it reaches the top."""
+    nodes = list(nodes)
+    # A heap, so a file with 100,000 findings costs a few comparisons a step, not a pass over all of them.
+    # The position breaks ties: of equals, the first in the caller's order wins.
+    frontier = [(-priority(n), i) for i, n in enumerate(nodes) if not n.done]
+    heapq.heapify(frontier)
     stats = {"candidates": len(frontier), "expansions": 0, "started": 0, "deadline_hit": False}
     while frontier:
-        late = deadline is not None and clock() >= deadline
-        if late and any(not n.started for n in frontier):
-            stats["deadline_hit"] = True
-        can_start = not late and stats["started"] < max_started and budget.remaining() >= start_cost
-        options = [n for n in frontier if n.started or can_start]
-        if not options:
-            break
-        node = max(options, key=priority)  # the first of equals wins: ties keep the caller's order
+        rank, i = heapq.heappop(frontier)
+        node = nodes[i]
+        if node.done:  # a sibling's step ended it
+            continue
+        if -priority(node) > rank:
+            heapq.heappush(frontier, (-priority(node), i))
+            continue
         if not node.started:
+            if deadline is not None and clock() >= deadline:
+                stats["deadline_hit"] = True
+                continue
+            if stats["started"] >= max_started or budget.remaining() < start_cost:
+                continue  # neither ever becomes possible again, so it leaves the search
             stats["started"] += 1
         spent = node.step(budget)
         stats["expansions"] += 1
         if on_step is not None:
             on_step(node, spent)
-        frontier = [n for n in frontier if not n.done]
+        if not node.done:
+            heapq.heappush(frontier, (-priority(node), i))
     return stats

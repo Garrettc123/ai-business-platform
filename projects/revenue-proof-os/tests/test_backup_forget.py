@@ -243,7 +243,8 @@ def test_the_commands(tmp_path, capsys):
     assert "Backed up and checked" in capsys.readouterr().out
     assert cli.main(home + ["forget", "--client", CLIENT]) == 0
     shown = capsys.readouterr().out
-    assert "To do it: revenue-os forget --client 'Example Electric LLC' --confirm 'Example Electric LLC'" in shown
+    assert "To do it: revenue-os --home %s forget --client 'Example Electric LLC' --confirm 'Example Electric LLC'" \
+        % home[1] in shown
     assert cli.main(home + ["forget", "--client", CLIENT, "--confirm", "yes", "--by", "founder"]) == 2
     assert cli.main(home + ["forget", "--client", CLIENT, "--confirm", CLIENT, "--by", "founder"]) == 0
     assert "Deleted 1 backup that held them" in capsys.readouterr().out

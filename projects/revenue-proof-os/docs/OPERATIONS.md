@@ -21,14 +21,14 @@ revenue-os status
   examples.
 
 **Each morning:** `revenue-os today`. It lists what needs you across every client, most urgent
-first, with the command for each. It also deletes files past their 7 days and tells you to delete
+first, with the command for each. It also deletes files that are due and tells you to delete
 your own copies. `today.html` in the workspace is the same list as a page.
 
 ## 2. Take in a file
 
 Not sure what a client sent, or which offer it suits? `revenue-os intake FILE --client "Client Name"`
 says which offers can read it and what each would show, and stores nothing. Use it on the day a file
-arrives: the turnaround in `today` counts from the first run. A file that fits two offers is not
+arrives: the turnaround in `today`, and the 7 days until the file is deleted, count from the first run. A file that fits two offers is not
 permission to deliver both. Deliver what the client asked for, and mention the other.
 
 Ask the client for the export each offer reads. One file per engagement.
@@ -45,9 +45,13 @@ Never ask a self-serve buyer to send their invoices. The lien tool promises they
 browser. A lien deadline question can be answered from the work month alone.
 
 **Lien scope.** Before running with `--scope-confirmed`, get the client's written confirmation of
-three things: each job is private commercial work (not a home, a condo or a government job), a
-contractor hired them (they are not the original contractor), and the prime contract was signed in
-2022 or later. Without it, the delivery is blocked.
+four things: each job is private commercial work (not a home, a condo or a government job), it has no
+payment bond, a contractor hired them (they are not the original contractor), and the prime contract
+was signed in 2022 or later. Without it, the delivery is blocked.
+
+**Invoices with no job.** The lien dates work job by job. If the file leaves out the job or the
+contractor on some rows, the deliverable says which, and that they have no date yet. Ask for the names
+and run the corrected file.
 
 ## 3. Run
 
@@ -93,7 +97,10 @@ revenue-os queue executed A-1234abcd --by YOUR_NAME --note "emailed 2027-01-07"
 - Approve only what you read. If anything changes, run again and approve the new proposal.
 - Send to the client only. Client deliverables are never sent to the client's customers by us. The
   message drafts in the Get-Paid list are for the client to send.
-- Proposals expire after 7 days. An expired proposal is run again, not revived.
+- Proposals expire after 7 days, and one with files expires when its files are deleted. An expired
+  proposal is run again, not revived.
+- An approval ends the same way, and also when a rerun replaces its files. If you sent it while the
+  approval held and forgot to say so, `executed` still records it, marked as reported late.
 
 ### The missed-call payment
 
@@ -200,8 +207,9 @@ revenue-os memo MC-20270107-ABC123
 
 ## 8. Retention
 
-- Raw client files and deliverables are deleted 7 days after the file was received. The cover note
-  tells the client so.
+- Clients are told that their file and the deliverables are deleted within 7 days of receipt. The
+  workspace keeps them for 6 days, so a purge once a day always keeps that promise. The clock starts at
+  the first run on the file, and running it again doesn't restart it.
 - Every `run`, `today` and `backup` purges first. **Schedule `revenue-os backup` daily** on the machine
   that holds the workspace, and both jobs are done:
 
@@ -220,7 +228,7 @@ revenue-os memo MC-20270107-ABC123
   the folder. After a real restore, run the client's file again for each engagement it names.
 - The purge covers the workspace only. Delete the client's file everywhere else it landed: the
   message or transfer it came by, the Downloads folder, any screenshots. Do the same for the
-  delivered files in sent mail, since they hold the client's rows too. Use the same 7-day schedule.
+  delivered files in sent mail, since they hold the client's rows too. Do it within the same 7 days.
   The missed-call page promises the log is deleted within 7 days of sending the list.
 - After the purge, `findings` shows each finding's key and decision as "(purged)". Counts, outcomes
   and the audit log remain; they hold no customer rows.
@@ -262,7 +270,9 @@ revenue-os check message.txt --purpose prospecting      # add --opted-out or --b
 
 - Write each message yourself, to one business, and sign it exactly as `check` asks.
 - Send only what `check` passes, from your own email, one at a time. The check refuses the 21st
-  passing message of a day.
+  different message to pass in a day. The same text checked again counts once, because the check can't
+  tell a second look from a second business. So write each one for its business, and if you ever send
+  the same words twice, count both towards the 20 yourself.
 - Keep a do-not-contact list outside this software. When someone declines or a message bounces, add
   them that day and never write again. The software keeps no list of prospects.
 - No purchased lists, no bulk sending, no automated sequences.

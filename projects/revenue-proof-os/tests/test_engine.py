@@ -170,7 +170,9 @@ def test_memory_is_per_client(ws):
 
 def test_same_client_is_remembered_next_week(ws):
     go(ws, "receivables")
-    later = go(ws, "receivables", now=NOW + timedelta(days=7))
+    newer = ws.home / "newer.csv"   # the same invoices, exported again
+    newer.write_text(FILES["receivables"].read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    later = run(ws, offer="receivables", path=newer, client=CLIENT, now=NOW + timedelta(days=7))
     seen = [c["evidence"] for d in later["decisions"] for c in d["deliberation"]["checks"] if c["name"] == "memory"]
     assert seen and all(e == "1 earlier engagement(s) with this subject" for e in seen)
 
@@ -178,11 +180,9 @@ def test_same_client_is_remembered_next_week(ws):
 def test_no_raw_customer_identifiers_in_memory(ws):
     go(ws, "missed_calls")
     go(ws, "receivables")
-    for table in ("decisions", "nodes", "facts", "edges"):
-        try:
-            rows = ws.db.execute("SELECT * FROM %s" % table).fetchall()
-        except Exception:  # a table this build keeps elsewhere
-            continue
+    for table in ("decisions", "kg_nodes", "kg_facts", "kg_edges", "episodes", "audit"):
+        rows = ws.db.execute("SELECT * FROM %s" % table).fetchall()
+        assert rows, table
         text = json.dumps(rows, default=str)
         assert "555-01" not in text and "5550142" not in text
         assert "Example Builders" not in text and "Sample General" not in text
@@ -279,12 +279,13 @@ def test_payment_link_setting(ws):
     assert status(ws)["settings"]["payment_link_missed_calls"] == "set"
 
 
-def test_raw_files_are_deleted_after_seven_days(ws):
+def test_a_purge_once_a_day_deletes_within_the_seven_days_promised(ws):
     r = go(ws, "missed_calls")
     folder = Path(r["folder"])
     assert (folder / "input").is_dir() and (folder / "out").is_dir()
-    assert purge(ws, NOW + timedelta(days=6))["engagements_purged"] == []
-    assert purge(ws, NOW + timedelta(days=7, minutes=1))["engagements_purged"] == [r["engagement"]]
+    assert purge(ws, NOW + timedelta(days=6, minutes=-1))["engagements_purged"] == []
+    # Yesterday's purge came just too early. Today's still falls inside the seven days.
+    assert purge(ws, NOW + timedelta(days=7, minutes=-1))["engagements_purged"] == [r["engagement"]]
     assert not folder.exists()
     kept = findings(ws, r["engagement"])
     assert len(kept) == len(r["decisions"]) and all(f["title"] == "(purged)" for f in kept)
@@ -354,12 +355,16 @@ def test_every_static_text_passes_the_claims_rules():
 @pytest.mark.parametrize("offer,summary,status", [
     ("missed_calls", {"no_callback": 4, "coverage": "December 28, 2026 to January 6, 2027"}, "ok"),
     ("missed_calls", {"no_callback": 1, "coverage": "January 6, 2027"}, "ok"),
-    ("missed_calls", {"no_callback": 0, "coverage": "January 6, 2027"}, "ok"),
+    ("missed_calls", {"no_callback": 0, "missed": 3, "check": 0, "coverage": "January 6, 2027"}, "ok"),
+    ("missed_calls", {"no_callback": 0, "missed": 3, "check": 1, "withheld_missed": 2, "coverage": "January 6, 2027"},
+     "ok"),
+    ("missed_calls", {"no_callback": 0, "missed": 0, "check": 0, "coverage": "January 6, 2027"}, "ok"),
     ("missed_calls", {}, "needs_outgoing_calls"),
     ("missed_calls", {}, "unreadable"),
     ("lead_review", {"selection": "the 50 most recent of 120 leads"}, "ok"),
     ("lien_notices", {"due": 2}, "ok"),
     ("lien_notices", {"due": 0}, "ok"),
+    ("lien_notices", {"due": 0, "unassigned": 2}, "ok"),
     ("receivables", {}, "ok"),
 ])
 def test_cover_notes_pass_the_outreach_rules(offer, summary, status):
@@ -410,7 +415,8 @@ def test_first_pass_approvals_are_counted(ws):
     assert first_pass(ws) == {"approved": 1, "rejected_or_replaced": 1, "rate": 0.5}
 
 
-def test_cli_round_trip(tmp_path, capsys):
+def test_cli_round_trip(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(cli, "now_utc", lambda: NOW)
     home = str(tmp_path / "cli-home")
     assert cli.main(["--home", home, "--json", "run", "receivables", str(FILES["receivables"]), "--client", CLIENT,
                      "--now", "2027-01-07T15:00:00Z"]) == 0

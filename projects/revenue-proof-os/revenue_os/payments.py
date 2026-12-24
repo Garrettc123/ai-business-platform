@@ -114,18 +114,18 @@ def reconcile(ws: Workspace, seen: dict, *, sha256: str, by: str, at: datetime |
     if sha256.strip().lower() != seen["matches_sha256"]:
         raise RunError("Those are not the matches in this file. Run payments again and record what you read.")
     at = (at or now_utc()).astimezone(timezone.utc)
-    for m in seen["matches"]:
-        ws.db.execute("INSERT INTO payments (payment, engagement, finding_key, amount, at) VALUES (?,?,?,?,?)",
-                      (m["payment"], m["engagement"], m["finding"] or "", m["amount"], ts(at)))
-        if m["finding"] is None:
-            ws.ledger.set_terms(m["engagement"], fee=m["amount"])
-            event, detail = "fee_paid", {"fee": m["amount"], "payment": m["payment"]}
-        else:
-            ws.ledger.reconcile(m["engagement"], m["finding"], m["outcome"], evidence=m["evidence"])
-            event, detail = "reconciled", {"finding": m["finding"], "outcome": m["outcome"], "amount": m["amount"],
-                                           "payment": m["payment"]}
-        ws.queue.audit.append(ts(at), by.strip(), event, m["engagement"], detail)
-    ws.db.commit()
+    with ws.db.together():
+        for m in seen["matches"]:
+            ws.db.execute("INSERT INTO payments (payment, engagement, finding_key, amount, at) VALUES (?,?,?,?,?)",
+                          (m["payment"], m["engagement"], m["finding"] or "", m["amount"], ts(at)))
+            if m["finding"] is None:
+                ws.ledger.set_terms(m["engagement"], fee=m["amount"])
+                event, detail = "fee_paid", {"fee": m["amount"], "payment": m["payment"]}
+            else:
+                ws.ledger.reconcile(m["engagement"], m["finding"], m["outcome"], evidence=m["evidence"])
+                event, detail = "reconciled", {"finding": m["finding"], "outcome": m["outcome"],
+                                               "amount": m["amount"], "payment": m["payment"]}
+            ws.queue.audit.append(ts(at), by.strip(), event, m["engagement"], detail)
     return seen["matches"]
 
 

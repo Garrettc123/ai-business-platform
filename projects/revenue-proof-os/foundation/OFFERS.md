@@ -18,7 +18,7 @@ office does. Where the two differ, the published page wins until the owner chang
 - Nobody at Garcar contacts the customer's customers, callers or contractors. Every such message
   is a draft for the customer to send.
 - No result is promised, and no earnings or recovery figure is quoted.
-- A raw client file, and every copy of it, is deleted 7 days after it arrives.
+- A raw client file, and every copy of it, is deleted within 7 days of arriving.
 - Payment goes through the payment provider's published link. The software creates no payment, and
   there are no test payments.
 - Everything that leaves the building passes the approval queue first: the founder approves the
@@ -36,7 +36,7 @@ office does. Where the two differ, the published page wins until the owner chang
 | **The client sends** | The last 30 days of the call log, incoming and outgoing. An export if the phone system has one; screenshots otherwise |
 | **Turnaround** | Within 24 hours (published). If the log can't be read, ask for a new export at once; the run drafts the request |
 | **Deliverables** | `missed-calls.md`, `missed-calls.html`, `missed-calls.csv` |
-| **Data** | Published: the log is deleted within 7 days of sending the list. The workspace deletes it 7 days after receipt, which is sooner |
+| **Data** | Published: the log is deleted within 7 days of sending the list. The workspace deletes it within 7 days of receipt, which is sooner |
 
 **What the list shows.**
 
@@ -105,7 +105,7 @@ decision.
 - Response time is measured only from first-contact or first-response times in the list itself.
 - A flag means "review this record", not "the agent failed to call".
 - Over 50 records, the run stops until the founder and the client agree which 50, or choose the 50
-  most recent by created date (`--most-recent`). The deliverable states which records it covered.
+  most recent by created date (`--most-recent`, refused when fewer than 50 dates can be read). The deliverable states which records it covered.
 
 **What it does not do.** It does not promise closings or sales. It does not migrate a CRM, generate
 leads or send automatic outreach.
@@ -157,7 +157,7 @@ no owner or no next step.
 **Scope.**
 
 - Covered:
-  - private non-residential projects;
+  - private non-residential projects with no payment bond;
   - claimants hired by a contractor, not the original contractor;
   - prime contracts signed in 2022 or later.
 - Not covered: retainage notices, bonded jobs, government jobs and homes.
@@ -168,6 +168,8 @@ whether a lien exists.
 **Done for you** (`revenue-os run lien_notices <file> --client "<name>" --scope-confirmed`):
 
 - **Scope.** The delivery stays blocked until the client confirms the scope in writing.
+- **Invoices with no job or contractor named** get no date. The deliverable lists their rows and amount, and
+  asks for the names.
 - **Deliverables.** `lien-dates.md` and `lien-dates.html`. When any job needs mailing within 10
   days, also `notice-drafts.md`.
 - **Decisions.**

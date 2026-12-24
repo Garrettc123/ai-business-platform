@@ -23,6 +23,7 @@ from .standards import ActionClass, Violation
 
 PENDING, APPROVED, REJECTED, EXECUTED, BLOCKED, EXPIRED = (
     "pending", "approved", "rejected", "executed", "blocked", "expired")
+OPEN = (PENDING, APPROVED, BLOCKED)   # not yet carried out, turned down or run out
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS approvals (
     id TEXT PRIMARY KEY, created_at TEXT NOT NULL, engagement TEXT NOT NULL, finding_key TEXT,
@@ -130,55 +131,64 @@ class ApprovalQueue:
             q, args = q + " AND engagement = ?", args + [engagement]
         return [self.get(r[0]) for r in self.db.execute(q + " ORDER BY created_at, id", args)]
 
-    def _require(self, pid: str, status: str, at: datetime, by: str) -> dict:
+    def _require(self, pid: str, at: datetime, by: str, *allowed: str) -> dict:
         if not by.strip():
             raise ApprovalError("Say who is doing this: every decision is recorded with a person.")
         item = self.get(pid)
-        if item["status"] == PENDING and ts(at) > item["expires_at"]:
-            self._set(pid, EXPIRED, at, "system", "expired", {})
+        if item["status"] in (PENDING, APPROVED) and ts(at) > item["expires_at"]:
+            self._set(item, EXPIRED, at, "system", "expired", {})
             item = self.get(pid)
-        if item["status"] != status:
-            raise ApprovalError("%s is %s, not %s." % (pid, item["status"], status))
+        if item["status"] not in allowed:
+            raise ApprovalError("%s is %s, not %s." % (pid, item["status"], allowed[0]))
         return item
 
-    def _set(self, pid, status, at, actor, event, detail, **fields):
+    def _set(self, item, status, at, actor, event, detail, **fields):
+        """Move a proposal on from the state it was read in. If another command moved it first, nothing changes."""
         sets = ", ".join(["status = ?"] + ["%s = ?" % k for k in fields])
-        self.db.execute("UPDATE approvals SET %s WHERE id = ?" % sets, [status, *fields.values(), pid])
-        self.audit.append(ts(at), actor, event, pid, detail)
+        if self.db.execute("UPDATE approvals SET %s WHERE id = ? AND status = ?" % sets,
+                           [status, *fields.values(), item["id"], item["status"]]).rowcount != 1:
+            raise ApprovalError("%s was just changed by another command. Look at it again." % item["id"])
+        self.audit.append(ts(at), actor, event, item["id"], detail)
         self.db.commit()
 
     def approve(self, pid: str, *, by: str, sha256: str, at: datetime, note: str = "") -> dict:
-        item = self._require(pid, PENDING, at, by)
+        item = self._require(pid, at, by, PENDING)
         if sha256 != item["payload_sha256"]:
             raise ApprovalError("That is not the content of %s. Show it again and approve what you read." % pid)
-        self._set(pid, APPROVED, at, by, "approved", {"sha256": sha256, "note": note},
+        self._set(item, APPROVED, at, by, "approved", {"sha256": sha256, "note": note},
                   decided_by=by, decided_at=ts(at), note=note)
         return self.get(pid)
 
     def reject(self, pid: str, *, by: str, at: datetime, note: str = "") -> dict:
-        self._require(pid, PENDING, at, by)
-        self._set(pid, REJECTED, at, by, "rejected", {"note": note}, decided_by=by, decided_at=ts(at), note=note)
+        self._set(self._require(pid, at, by, PENDING), REJECTED, at, by, "rejected", {"note": note}, decided_by=by,
+                  decided_at=ts(at), note=note)
         return self.get(pid)
 
     def executed(self, pid: str, *, by: str, at: datetime, note: str = "") -> dict:
-        """A person reports that they carried out an approved action (the software never does)."""
-        self._require(pid, APPROVED, at, by)
-        self._set(pid, EXECUTED, at, by, "executed", {"note": note}, executed_by=by, executed_at=ts(at),
+        """A person reports that they carried out an approved action (the software never does).
+
+        An approval runs out with its proposal, so nothing is sent on it later. A person may still report, after
+        that, what they sent while it held: the log says it was reported late."""
+        item = self._require(pid, at, by, APPROVED, EXPIRED)
+        if not item["decided_at"]:
+            raise ApprovalError("%s expired without being approved." % pid)
+        late = {"reported": "after the approval ran out"} if item["status"] == EXPIRED else {}
+        self._set(item, EXECUTED, at, by, "executed", {"note": note, **late}, executed_by=by, executed_at=ts(at),
                   execution_note=note)
         return self.get(pid)
 
     def supersede(self, pid: str, *, at: datetime, by_pid: str) -> dict:
-        """A newer proposal of the same kind replaced this one; approving the old content is no longer possible."""
+        """A newer proposal of the same kind replaced this one. The old content can no longer be approved, and an
+        approval of it no longer holds: its files have been replaced."""
         item = self.get(pid)
-        if item["status"] not in (PENDING, BLOCKED):
-            raise ApprovalError("%s is %s; only a pending or blocked proposal can be superseded."
-                                % (pid, item["status"]))
-        self._set(pid, EXPIRED, at, "system", "superseded", {"by": by_pid})
+        if item["status"] not in OPEN:
+            raise ApprovalError("%s is %s; only an open proposal can be superseded." % (pid, item["status"]))
+        self._set(item, EXPIRED, at, "system", "superseded", {"by": by_pid})
         return self.get(pid)
 
     def expire_one(self, pid: str, *, at: datetime, why: str) -> dict:
         """A proposal that can no longer be carried out."""
-        self._set(pid, EXPIRED, at, "system", "expired", {"why": why})
+        self._set(self.get(pid), EXPIRED, at, "system", "expired", {"why": why})
         return self.get(pid)
 
     def forget(self, engagement: str):
@@ -189,13 +199,13 @@ class ApprovalQueue:
                 "UPDATE approvals SET title = '(forgotten)', payload = ?, violations = '[]', note = '', "
                 "execution_note = '', status = ? WHERE id = ?",
                 (canonical({"kind": p["payload"].get("kind"), "forgotten": True}),
-                 EXPIRED if p["status"] in (PENDING, APPROVED, BLOCKED) else p["status"], p["id"]))
+                 EXPIRED if p["status"] in OPEN else p["status"], p["id"]))
 
     def expire(self, at: datetime) -> int:
-        stale = [r[0] for r in self.db.execute("SELECT id FROM approvals WHERE status = ? AND expires_at < ?",
-                                               (PENDING, ts(at)))]
+        stale = [r[0] for r in self.db.execute("SELECT id FROM approvals WHERE status IN (?, ?) AND expires_at < ?",
+                                               (PENDING, APPROVED, ts(at)))]
         for pid in stale:
-            self._set(pid, EXPIRED, at, "system", "expired", {})
+            self._set(self.get(pid), EXPIRED, at, "system", "expired", {})
         return len(stale)
 
 
