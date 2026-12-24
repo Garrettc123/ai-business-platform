@@ -196,6 +196,16 @@ def test_forgetting_a_client_leaves_no_trace_of_them(ws, tmp_path):
     assert {i["client"] for i in today(ws, now=NOW + 2 * DAY)["items"]} == {OTHER}
 
 
+def test_deleted_rows_do_not_linger_in_the_database_file(ws):
+    """Two ways, each enough alone: deleted rows are overwritten, and forgetting rewrites the file, which also
+    clears rows deleted by a version that didn't overwrite them."""
+    assert ws.db.execute("PRAGMA secure_delete").fetchone() == (1,)
+    ws.db.execute("PRAGMA secure_delete=OFF")
+    worked(ws)
+    forget(ws, client=CLIENT, confirm=CLIENT, by="founder", at=NOW)
+    assert CLIENT.encode() not in (ws.home / "revenue_os.db").read_bytes()
+
+
 def test_a_forgotten_client_can_come_back_as_a_new_one(ws):
     r = go(ws, "missed_calls")
     record_outcome(ws, engagement=r["engagement"], finding_key=r["decisions"][0]["key"], outcome="spam", by="founder",

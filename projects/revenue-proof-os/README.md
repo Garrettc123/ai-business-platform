@@ -64,10 +64,16 @@ revenue-os memo MC-20270107-ABC123                                 # Profit and 
 
 The full procedures: [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
+**Or from a browser:** `revenue-os web` prints an address to open on the same device, laptop or phone.
+It shows today's list, takes a client's file, shows each proposal and its files, and records your
+approvals, what you sent and what happened. It listens on that device only, and sends nothing. See
+[OPERATIONS.md, section 12](docs/OPERATIONS.md#12-work-from-a-browser).
+
 ## Commands
 
 | Command | What it does |
 |---|---|
+| `web [--port N] [--idle-minutes N]` | The same work from a browser on this device: today, the queue, files, outcomes, settings, backup. Prints an address with a one-time key. Stops when unused for 30 minutes |
 | `backup [--to FOLDER] [--keep N]` | Purge, then copy the memory, ledger, queue, audit log and key, and check the copy opens. Run it daily. Client files are never in it. Exits 4 on a broken audit log, and then keeps every older backup |
 | `restore BACKUP` | Rebuild a workspace from a backup, in the empty folder named by `--home`. Never overwrites one |
 | `forget --client NAME [--confirm NAME --by NAME]` | Show what is held on a client. With `--confirm`, delete it from the workspace and its backups |
@@ -113,7 +119,7 @@ Each rule, the code that enforces it and its test: [foundation/GOVERNANCE.md](fo
 
 ```bash
 cd projects/revenue-proof-os
-python -m pytest -q        # 162 tests, including golden parity with the published browser tools
+python -m pytest -q        # 233 tests, including golden parity with the published browser tools
 python -m flake8 .         # max line length 120
 ```
 
@@ -130,6 +136,8 @@ revenue_os/
   intake.py        what a client's file is, and which offers can read it
   progress.py      what a newer file shows about earlier findings
   payments.py      match a payment provider's export to fees and outcomes
+  web.py           the pages of the local web view, and who may ask for them
+  serve.py         its server: the only network code, listening on this device only
   publish.py       public use: the client's permission and a second person's review
   cli.py           the revenue-os command
   offers/          the four offer engines (the lien calendar and lead-list preview are parity-tested)

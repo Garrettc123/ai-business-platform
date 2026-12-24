@@ -14,7 +14,7 @@ four rules. This is how each one is held:
 
 | Contract rule | How it is held |
 |---|---|
-| External outbound: approval required | The software has no way to send anything (no network, mail or process code). Every outward step is a proposal a person approves by the content's sha256, then carries out |
+| External outbound: approval required | The software has no way to send anything: it connects to nothing, and has no mail or process code. Every outward step is a proposal a person approves by the content's sha256, then carries out |
 | Payment creation: explicit request required | The software creates no payments. The $97 request is a COMMERCIAL proposal a person approves and sends. The payment link is a runtime setting |
 | Claims require evidence | Claims rules on every generated message, evidence gates in the memorandum, and `revenue-os check` for messages a person writes |
 | No test payments, fabricated metrics or customers, bulk spam, or secrets in source control | No payment code. The examples are synthetic. The memorandum states nothing without evidence. Prospecting is capped at 20 a day. The payment link and `secret.key` live only in the workspace |
@@ -24,13 +24,18 @@ four rules. This is how each one is held:
 | Rule | Code | Tests |
 |---|---|---|
 | The software may only observe, analyze and draft. Internal writes, external writes, commercial steps and money need a person; prohibited actions are refused | `standards.py` `ActionClass`; `approvals.py` `ApprovalQueue.propose` refuses classes the software may do itself, and blocks prohibited ones | `test_governance.py::test_action_classes`, `test_blocked_prohibited_and_expired` |
-| The software has no way to send, call, text, charge or file. It imports only an allow-list of standard-library modules, none for network, mail or processes, and starts no process | Whole package | `test_governance.py::test_the_software_has_no_way_to_send` |
+| The software has no way to send, call, text, charge or file. It imports only an allow-list of standard-library modules, none that can connect out, send mail or start a process. One file, `serve.py`, may listen for a browser on this device | Whole package | `test_governance.py::test_the_software_has_no_way_to_send` |
+| The web view listens on this device only (127.0.0.1), and answers only a request that holds its key, names this device and, for a form, comes from its own page. No link can approve or record anything | `serve.py` `HOST`; `web.py` `App.refuse` | `test_web.py::test_it_listens_on_this_device_only_and_answers`, `test_only_the_holder_of_the_key_gets_in`, `test_a_site_that_points_its_name_here_is_refused`, `test_a_form_from_anywhere_else_is_refused` |
+| No page runs a script or loads anything, whatever a client's file or name holds | `web.py` `PAGE_POLICY`, `FILE_POLICY`; `render.py` `esc` | `test_web.py::test_no_page_can_run_or_load_anything` |
 
 ## 2. Approval
 
 | Rule | Code | Tests |
 |---|---|---|
 | An approval names the sha256 of the exact content read. Different content needs a new approval | `approvals.py` `payload_hash`, `ApprovalQueue.approve` | `test_governance.py::test_approval_is_bound_to_the_exact_content`; `test_engine.py::test_approval_is_bound_to_the_content_read`; `test_cli_round_trip` (a wrong hash exits 2) |
+| The files on disk must still be the ones the proposal names. A changed or deleted file is refused, from the command line and the web view | `engine.py` `approve`, `deliverable` | `test_web.py::test_a_file_changed_after_it_was_drafted_is_never_approved_or_shown`, `test_only_a_proposals_own_files_are_served` |
+| Every approval, rejection and "I sent it" carries a person's name | `ApprovalQueue._require` | `test_web.py::test_rejecting_from_the_browser`, `test_a_whole_job_from_the_browser` |
+| Nothing is approved while the audit log is broken | `engine.py` `approve` | `test_web.py::test_nothing_is_approved_on_a_broken_audit_log` |
 | A proposal with a violation is blocked and can't be approved. Fixing it means a new run | `ApprovalQueue.propose`, `_require` | `test_governance.py::test_blocked_prohibited_and_expired`; `test_engine.py::test_blocked_proposal_cannot_be_approved` |
 | A proposal expires after 7 days | `ApprovalQueue._require`, `expire` | `test_governance.py::test_blocked_prohibited_and_expired` |
 | A rerun with different content supersedes the pending or blocked proposal of the same kind. A rerun with the same content adds nothing | `engine.py` `_propose`; `ApprovalQueue.supersede` | `test_engine.py::test_lien_scope_gate_and_supersede` |
@@ -87,7 +92,7 @@ baseline. So below tier 2:
 |---|---|---|
 | Raw client files and deliverables are deleted 7 days after receipt. Delivery never extends that | `outcomes.py` `Ledger.delivered`, `Ledger.purge`; `engine.py` `purge` (every `run`, `today` and `backup` purges first) | `test_engine.py::test_raw_files_are_deleted_after_seven_days`, `test_today.py::test_opening_the_list_deletes_files_past_retention`, `test_approval_is_bound_to_the_content_read` |
 | The purge deletes only inside the workspace's engagements folder | `Ledger.purge` | `test_governance.py::test_purge_deletes_only_inside_the_engagements_folder` |
-| Nothing outside the engagement folders holds a client's rows: `intake` stores nothing, `progress` keeps no copy of the newer file, and `today.html` holds clients, counts and commands only | `intake.py` `look`; `progress.py`; `daily.py` | `test_intake.py::test_each_example_is_recognized_and_nothing_is_stored`; `test_progress.py::test_it_works_after_the_raw_files_are_deleted_and_keeps_no_copy`; `test_today.py::test_the_page_never_holds_a_clients_rows` |
+| Nothing outside the engagement folders holds a client's rows: `intake` stores nothing, `progress` keeps no copy of the newer file, `today.html` holds clients, counts and commands only, and a file added in the web view is deleted from disk as soon as it is read | `intake.py` `look`; `progress.py`; `web.py` `App.with_file`; `daily.py` | `test_web.py::test_looking_at_a_file_leaves_nothing_on_disk`, `test_a_crash_leaves_no_upload_behind`; `test_intake.py::test_each_example_is_recognized_and_nothing_is_stored`; `test_progress.py::test_it_works_after_the_raw_files_are_deleted_and_keeps_no_copy`; `test_today.py::test_the_page_never_holds_a_clients_rows` |
 | Memory holds keyed pseudonyms (HMAC-SHA256 with the workspace key), never raw phone numbers, names or companies | `rhns/store.py` `pseudonym`; `engine.py` `Workspace.pseudo` | `test_engine.py::test_no_raw_customer_identifiers_in_memory` |
 | Memory is per client: one client's records never inform another's | The client is part of every pseudonym | `test_engine.py::test_memory_is_per_client`, `test_same_client_is_remembered_next_week` |
 | A client can ask to be forgotten. Their files, findings, outcomes, memory and proposal texts are deleted, in the backups too, and other clients' records are untouched. It needs the client's name typed again and a named person | `forget.py` `forget`; `rhns/store.py` `connect` (`secure_delete`) | `test_backup_forget.py::test_forgetting_a_client_leaves_no_trace_of_them`, `test_forgetting_needs_the_name_again_and_a_person` |

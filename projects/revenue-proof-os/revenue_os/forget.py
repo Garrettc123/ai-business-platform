@@ -53,7 +53,6 @@ def forget(ws: Workspace, *, client: str, confirm: str, by: str, at: datetime | 
     for eid in eids:
         ws.ledger.delete_folder(ws.home, ws.ledger.engagement(eid)["folder"])
     for pid in pids:
-        db.execute("DELETE FROM kg_facts WHERE entity = ?", (pid,))
         db.execute("DELETE FROM kg_edges WHERE src = ? OR dst = ?", (pid, pid))
         db.execute("DELETE FROM kg_nodes WHERE id = ?", (pid,))
     for eid in eids:

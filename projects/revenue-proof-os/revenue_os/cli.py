@@ -18,8 +18,8 @@ from . import publish
 from .approvals import ApprovalError, now_utc
 from .backup import KEEP, backup, restore
 from .daily import today, today_text
-from .engine import (DECISIONS, OFFERS, SETTINGS, RunError, Workspace, check_message, findings, mark_executed,
-                     purge, record_outcome, run, status, write_queue_page)
+from .engine import (DECISIONS, OFFERS, SETTINGS, RunError, Workspace, approve, check_message, findings,
+                     mark_executed, purge, record_outcome, run, status, write_queue_page)
 from .evidence import Level
 from .forget import about, forget
 from .intake import look, run_all, shell_word
@@ -172,6 +172,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     pg = sub.add_parser("purge", help="delete raw client files past retention, and expired memory")
     pg.add_argument("--now", type=parse_now)
+    w = sub.add_parser("web", help="work from a browser on this device: read, approve, record, add files")
+    w.add_argument("--port", type=int, default=8765)
+    w.add_argument("--idle-minutes", type=float, default=30, help="stop after this long unused (default 30)")
+    w.add_argument("--tz", default="America/Chicago")
     b = sub.add_parser("backup", help="purge, then copy the memory, ledger, queue and key, and check the copy; run it "
                                       "daily")
     b.add_argument("--to", metavar="FOLDER", help="where to put it (default: the backup_folder setting)")
@@ -213,11 +217,32 @@ def main(argv=None) -> int:
     try:
         if args.command == "restore":  # before anything opens, and so creates, a workspace there
             return cmd_restore(args)
+        if args.command == "web":  # it opens the workspace once for each request
+            return cmd_web(args)
         with Workspace(home_of(args)) as ws:
             return COMMANDS[args.command](ws, args)
     except (RunError, OutcomeError, ApprovalError, ValueError) as e:
         print("revenue-os: %s" % e, file=sys.stderr)
         return 2
+
+
+def cmd_web(args) -> int:
+    from .serve import Server  # the only network code, loaded only when it is asked for
+    try:
+        server = Server(home_of(args), args.port, tz=args.tz)
+    except (OSError, OverflowError) as e:
+        raise RunError("Can't use port %d (%s). Try --port %d." % (args.port, e, args.port + 1)) from None
+    print("Open this on this device:\n\n  %s\n\nThe address holds a key: don't share it. Only this device can reach "
+          "it.\nIt stops after %g unused minutes, or with Ctrl+C." % (server.app.address, args.idle_minutes),
+          flush=True)
+    try:
+        server.run(args.idle_minutes)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    print("Stopped.")
+    return 0
 
 
 def cmd_run(ws, args) -> int:
@@ -340,7 +365,7 @@ def cmd_queue(ws, args) -> int:
         return 0
     at = now_utc()
     if action == "approve":
-        p = ws.queue.approve(args.id, by=args.by, sha256=args.sha256.strip().lower(), at=at, note=args.note)
+        p = approve(ws, args.id, by=args.by, sha256=args.sha256, at=at, note=args.note)
         message = "Approved %s. Now do it yourself, then run: revenue-os queue executed %s --by %s" % (
             p["id"], p["id"], args.by)
     elif action == "reject":

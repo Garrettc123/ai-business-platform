@@ -161,7 +161,7 @@ prices stay as published.
 |---|---|
 | Lien work read as legal advice | The calendar rule only, with statute citations in the code. A disclaimer is on every page. The client confirms the scope before delivery. Anything past its date says "ask an attorney". Parity tests check against the published tool |
 | Contacting the client's customers | The software has no way to send. Drafts are for the client. The approval queue covers every outward step |
-| Exposure of client data | 7-day retention, applied to every copy. Pseudonymized, per-client memory. An owner-only workspace. No network code. No client data in the repository (the examples are synthetic). The self-serve tools keep records on the customer's device |
+| Exposure of client data | 7-day retention, applied to every copy. Pseudonymized, per-client memory. An owner-only workspace. Nothing connects out; the web view answers this device only. No client data in the repository (the examples are synthetic). The self-serve tools keep records on the customer's device |
 | Overclaiming results | Claims rules on every message. Evidence gates in the memorandum. A public-use gate needing permission and review |
 | Payment errors | The payment link is a runtime setting, never in source. The software creates no payments. Missed-call lists are paid after the client sees them. No test payments |
 | A silent change to records | A hash-chained audit log; approval bound to the sha256 of the exact content |
@@ -205,10 +205,13 @@ Built and tested:
 - a two-person rule for public claims, tied to the exact memorandum the second person read;
 - forgetting a client on request, with the audit chain kept intact;
 - a daily purge and backup in one command, with checked copies and a tested restore;
+- a web view on the founder's own device, laptop or phone, to read, approve, record and add files;
 - the `revenue-os` command.
 
-All of it is in this project, with 162 tests.
+All of it is in this project, with 233 tests.
 
-Next, in order:
+The build list is finished. What the software can't supply comes next:
 
-1. A local web view that approves from the page. `queue.html` and `today.html` are read-only.
+1. Real engagements. Every example here is synthetic, and the learned layer stays silent until an offer
+   has 20 positive and 50 negative outcomes.
+2. The decisions in section 11.

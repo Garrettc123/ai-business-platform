@@ -13,8 +13,9 @@ source event ─► evidence ─► analysis ─► proposal ─► approval ─
                               decisions)                           software)
 ```
 
-Every arrow that leaves the machine passes through a person. The software has no network code,
-no email or SMS client, and no payment API.
+Every arrow that leaves the machine passes through a person. The software connects to nothing: it has
+no email or SMS client and no payment API. Its only network code is the local web view, which
+answers a browser on the same device (see [The web view](#the-web-view-webpy-servepy)).
 
 ## The engagement cycle (`engine.py`)
 
@@ -140,7 +141,7 @@ disclaimer and scope. `revenue-os check` applies them to any message a person wr
 - No profit figure without margin evidence.
 - No causal language below attribution tier 2.
 - No "verified" without verified evidence.
-- No public use without the client's permission and a reviewer's approval.
+- No public use without the client's permission and a second person's review.
 
 **Outreach rules.** A prospecting message has to:
 
@@ -183,13 +184,31 @@ The **Profit and ROI Evidence Memorandum** states only what the evidence support
 - ROI is net contribution ÷ direct cost × 100. It needs a direct cost above zero and attribution
   tier 2 or higher: a documented baseline or a randomized holdout.
 - "Verified" needs verified evidence on every revenue outcome.
-- Public use needs the client's permission and a reviewer's approval. `memo --public` exits 3
-  otherwise.
+- Public use needs the client's written permission and a second person's review of that exact
+  memorandum (`publish.py`). `memo --public` exits 3 otherwise.
 
 **Retention.** Raw client files and deliverables are deleted 7 days after the file was received.
 Delivery never extends that. The memory keeps counts, pseudonyms and facts with their own expiry.
 `run`, `today` and `backup` purge before they start, so a workspace that is used stays clean.
 `revenue-os purge` does it on demand.
+
+### The web view (`web.py`, `serve.py`)
+
+`revenue-os web` offers the command line's work as pages. Both call the same functions, so a rule
+holds in both places.
+
+| Threat | What stops it |
+|---|---|
+| Someone else on the Wi-Fi or the internet | It listens on 127.0.0.1 only, and that can't be changed by an option |
+| Another program on the device | Every request needs a random key, new at each start. The address holds it once; then it is a cookie that page scripts can't read |
+| A website the browser has open | Forms must come from one of its own pages (`Origin`), requests must name this device (`Host`), and the cookie is `SameSite=Strict` |
+| A client's file with code in it | Every value is escaped, and the pages' policy lets no script run and nothing load. Deliverables open in a sandbox |
+| Approving something other than what was read | The form carries the content's sha256, and `approve` checks each file on disk against it |
+| A copy of an upload left behind | Uploads wait in memory, 15 minutes and three files at most. They touch the disk only while they are read. A run keeps its copy in the engagement folder, like the command line |
+| Leaving it open | It stops after 30 unused minutes |
+
+`web.py` has no network code, so its rules are tested without a socket. `serve.py` is the only file
+that may import `http.server`, and the import test refuses anything that could connect out.
 
 **Backup** (`backup.py`) copies the database and the key into one folder with a manifest of their
 sha256s, then opens the copy and checks it: file hashes, the database's own integrity check, and

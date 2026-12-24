@@ -181,30 +181,41 @@ def test_purge_deletes_only_inside_the_engagements_folder(db, tmp_path):
 
 # ---- the software has no way to send ------------------------------------------------------------
 
-ALLOWED_IMPORTS = {"__future__", "argparse", "collections", "csv", "dataclasses", "datetime", "enum", "hashlib",
-                   "hmac", "html", "io", "json", "math", "os", "pathlib", "re", "secrets", "shutil", "sqlite3",
-                   "statistics", "sys", "time", "zlib", "zoneinfo"}
+ALLOWED_IMPORTS = {"__future__", "argparse", "base64", "collections", "csv", "dataclasses", "datetime", "enum",
+                   "hashlib", "hmac", "html", "io", "json", "math", "os", "pathlib", "re", "secrets", "shutil",
+                   "sqlite3", "statistics", "sys", "time", "zlib", "zoneinfo"}
+# The local web view may listen on this device, in one file, and read an address. It may not connect to anything.
+ONLY_IN = {"serve.py": {"threading": None,
+                        "http.server": {"BaseHTTPRequestHandler", "HTTPServer", "ThreadingHTTPServer"}},
+           "web.py": {"urllib.parse": {"parse_qsl", "quote", "urlencode", "urlsplit"}}}
 PROCESS_CALLS = {"system", "popen", "fork", "forkpty", "posix_spawn", "posix_spawnp", "startfile", "execl", "execle",
                  "execlp", "execlpe", "execv", "execve", "execvp", "execvpe", "spawnl", "spawnle", "spawnlp",
                  "spawnlpe", "spawnv", "spawnve", "spawnvp", "spawnvpe"}
 
 
 def test_the_software_has_no_way_to_send():
-    """It never sends, calls, texts, charges or files anything: no network, mail or process module is
-    imported and no process is started. A new import has to be added to the list above on purpose."""
+    """It never sends, calls, texts, charges or files anything: nothing that can connect out, send mail or
+    start a process is imported. A new import has to be added to the lists above on purpose."""
     package = Path(__file__).resolve().parents[1] / "revenue_os"
     files = sorted(package.rglob("*.py"))
     assert len(files) > 20
     for path in files:
+        special = ONLY_IN.get(path.name, {}) if path.parent == package else {}
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"), str(path))):
             if isinstance(node, ast.Import):
                 for alias in node.names:
-                    assert alias.name.split(".")[0] in ALLOWED_IMPORTS, "%s imports %s" % (path.name, alias.name)
+                    assert alias.name.split(".")[0] in ALLOWED_IMPORTS or special.get(alias.name, 0) is None, \
+                        "%s imports %s" % (path.name, alias.name)
             elif isinstance(node, ast.ImportFrom) and not node.level:
+                if special.get(node.module):
+                    assert {a.name for a in node.names} <= special[node.module], "%s: %s" % (path.name, node.module)
+                    continue
                 assert (node.module or "").split(".")[0] in ALLOWED_IMPORTS, "%s imports %s" % (path.name, node.module)
                 if node.module == "os":
                     assert not {a.name for a in node.names} & PROCESS_CALLS, "%s imports a process call" % path.name
             elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "os":
                 assert node.attr not in PROCESS_CALLS, "%s calls os.%s" % (path.name, node.attr)
+            elif isinstance(node, ast.Attribute) and node.attr in ("connect", "connect_ex", "create_connection"):
+                assert isinstance(node.value, ast.Name) and node.value.id == "sqlite3", "%s connects out" % path.name
             elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
                 assert node.func.id not in ("__import__", "eval", "exec"), "%s calls %s" % (path.name, node.func.id)

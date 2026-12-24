@@ -276,3 +276,34 @@ revenue-os check message.txt --purpose prospecting      # add --opted-out or --b
 | A number in a deliverable is wrong | Find the row in the client's file (each finding cites `file#Lrow`), correct the input with the client, run again, send the corrected version with a short note |
 | A lien date is past | Never guess. The finding is NEEDS_HUMAN and the deliverable says "Ask an attorney" |
 | The audit chain is broken | Stop approving. Restore the last backup into a new folder (section 8), compare, and find the change. `backup` keeps every older copy until the chain is whole |
+
+## 12. Work from a browser
+
+```bash
+revenue-os web
+```
+
+It prints an address. Open it on the same device. **Today** links each step to the page that does
+it. **Add a file** takes a client's file, a newer export or a payments export. A proposal's page
+shows the exact message and files, with **Approve exactly this**, and **I sent it** for afterwards.
+
+- It still sends nothing. Copy the message and attach the downloaded files in your own email or
+  texts. A downloaded file is your copy to delete within 7 days.
+- Only this device can reach it, and only with the key in the address. Don't share the address or a
+  screenshot of it. The key changes at every start.
+- It stops after 30 unused minutes, or with Ctrl+C.
+- `terms`, `memo`, `permission`, `review`, `check`, `forget`, `restore` and `audit` are command line only.
+
+**On an Android phone**, with the Termux app. These steps have not been tried on a phone yet:
+
+```bash
+pkg install python git
+git clone https://github.com/Garrettc123/ai-business-platform
+cd ai-business-platform/projects/revenue-proof-os
+pip install . tzdata          # tzdata: the time zone list, which Android may not give Python
+revenue-os web
+```
+
+Then open the printed address in the phone's browser. The workspace is inside Termux's own storage,
+so removing the app deletes it. Set a backup folder outside Termux (section 1) and keep the phone locked
+with a PIN: whoever can open Termux can open the workspace.

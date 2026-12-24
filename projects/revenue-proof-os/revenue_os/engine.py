@@ -27,7 +27,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import render
-from .approvals import APPROVED, BLOCKED, EXECUTED, PENDING, ApprovalQueue, now_utc, payload_hash
+from .approvals import APPROVED, BLOCKED, EXECUTED, PENDING, ApprovalError, ApprovalQueue, now_utc, payload_hash
 from .evidence import Level, epoch_ms
 from .findings import Finding
 from .offers import lead_review as lr
@@ -69,7 +69,7 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 SETTINGS = {"business_name": "Business name on every message (default %s)." % DEFAULT_BUSINESS,
             "sender": "Your name, signed on every message.",
             "payment_link_missed_calls": "The payment link sent after a client has seen their missed-call list.",
-            "backup_folder": "Where `backup` puts its copies (default: backups/ in the workspace)."}
+            "backup_folder": "Where backups go (default: the backups folder in the workspace)."}
 DRIFT = {
     "missed_calls": {"missed": (10, "%d missed calls this run, against a usual %g."),
                      "no_callback": (5, "%d missed callers with no call back, against a usual %g.")},
@@ -720,7 +720,7 @@ def run(ws: Workspace, *, offer: str, path, client: str, now: datetime | None = 
         shutil.rmtree(out_dir)
     out_dir.mkdir(mode=0o700)
     for name, body in perceived.files.items():
-        (out_dir / name).write_text(body, encoding="utf-8")
+        (out_dir / name).write_bytes(body.encode("utf-8"))  # exactly the bytes the proposal's sha256 covers
     ws.ledger.open_engagement(eid=eid, client=client, offer=offer, at=now, tz=tz,
                               folder="engagements/%s" % eid, input_sha256=input_sha, summary=perceived.summary)
 
@@ -847,6 +847,36 @@ def record_outcome(ws: Workspace, *, engagement: str, finding_key: str, outcome:
                           {"finding": finding_key, "outcome": outcome, "amount": amount, "level": level.label})
     ws.db.commit()
     return {**recorded, "trained": trained, "subjects": len(ids)}
+
+
+def deliverable(ws: Workspace, p: dict, name: str) -> bytes:
+    """One of a proposal's files, exactly as it was drafted. A changed or deleted file is refused."""
+    if name not in p["payload"].get("files", {}):
+        raise ApprovalError("%s has no file %s." % (p["id"], name))
+    path = ws.home / ws.ledger.engagement(p["engagement"])["folder"] / "out" / name
+    raw = path.read_bytes() if path.is_file() else None
+    if raw is None:
+        raise ApprovalError("%s is no longer in the workspace. Run the client's file again." % name)
+    if hashlib.sha256(raw).hexdigest() != p["payload"]["files"][name]:
+        raise ApprovalError("%s was changed after it was drafted, so it is not what %s proposes. Run the client's "
+                            "file again." % (name, p["id"]))
+    return raw
+
+
+def approve(ws: Workspace, pid: str, *, by: str, sha256: str, note: str = "", at: datetime | None = None) -> dict:
+    """A person approves exactly what they read: the payload by its sha256, and every file it names as it is on
+    disk. Nothing is approved while the audit log is broken."""
+    intact, bad, _ = ws.queue.audit.verify()
+    if not intact:
+        raise ApprovalError("The audit log is broken at entry %s. Find out why before approving anything." % bad)
+    p = ws.queue.get(pid)
+    if p["status"] == PENDING:
+        for name in p["payload"].get("files", {}):
+            deliverable(ws, p, name)
+    item = ws.queue.approve(pid, by=by, sha256=sha256.strip().lower(), at=(at or now_utc()).astimezone(timezone.utc),
+                            note=note)
+    write_queue_page(ws)
+    return item
 
 
 def mark_executed(ws: Workspace, pid: str, *, by: str, note: str = "", at: datetime | None = None) -> dict:

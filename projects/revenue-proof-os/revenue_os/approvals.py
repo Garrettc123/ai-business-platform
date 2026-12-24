@@ -130,7 +130,9 @@ class ApprovalQueue:
             q, args = q + " AND engagement = ?", args + [engagement]
         return [self.get(r[0]) for r in self.db.execute(q + " ORDER BY created_at, id", args)]
 
-    def _require(self, pid: str, status: str, at: datetime) -> dict:
+    def _require(self, pid: str, status: str, at: datetime, by: str) -> dict:
+        if not by.strip():
+            raise ApprovalError("Say who is doing this: every decision is recorded with a person.")
         item = self.get(pid)
         if item["status"] == PENDING and ts(at) > item["expires_at"]:
             self._set(pid, EXPIRED, at, "system", "expired", {})
@@ -146,9 +148,7 @@ class ApprovalQueue:
         self.db.commit()
 
     def approve(self, pid: str, *, by: str, sha256: str, at: datetime, note: str = "") -> dict:
-        if not by.strip():
-            raise ApprovalError("Say who is approving.")
-        item = self._require(pid, PENDING, at)
+        item = self._require(pid, PENDING, at, by)
         if sha256 != item["payload_sha256"]:
             raise ApprovalError("That is not the content of %s. Show it again and approve what you read." % pid)
         self._set(pid, APPROVED, at, by, "approved", {"sha256": sha256, "note": note},
@@ -156,13 +156,13 @@ class ApprovalQueue:
         return self.get(pid)
 
     def reject(self, pid: str, *, by: str, at: datetime, note: str = "") -> dict:
-        self._require(pid, PENDING, at)
+        self._require(pid, PENDING, at, by)
         self._set(pid, REJECTED, at, by, "rejected", {"note": note}, decided_by=by, decided_at=ts(at), note=note)
         return self.get(pid)
 
     def executed(self, pid: str, *, by: str, at: datetime, note: str = "") -> dict:
         """A person reports that they carried out an approved action (the software never does)."""
-        self._require(pid, APPROVED, at)
+        self._require(pid, APPROVED, at, by)
         self._set(pid, EXECUTED, at, by, "executed", {"note": note}, executed_by=by, executed_at=ts(at),
                   execution_note=note)
         return self.get(pid)
