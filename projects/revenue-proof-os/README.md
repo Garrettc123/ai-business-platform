@@ -112,7 +112,8 @@ Add `--json` before the command for machine-readable output. The workspace lives
   model for each.
 - What a command saves is saved whole or not at all.
 - A newer file proves only what it says. An invoice marked paid can be recorded as paid, once a person
-  names the sha256 of what they read. One with nothing owed, or missing from the list, is left to a person.
+  names the sha256 of what they read, if its row shows figures that cover what was owed. One marked paid
+  without them, with nothing owed, or missing from the list, is left to a person.
 - The learned layer reports only until it has 20 positive and 50 negative outcomes, and then may
   only add doubt.
 

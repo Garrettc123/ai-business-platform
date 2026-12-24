@@ -84,8 +84,9 @@ Three commands use the cycle's parts without changing its rules.
 | Leads | closed, gaps filled, some gaps filled, still flagged, not in the newer file |
 
 Only two of these become suggested outcomes, because only there does the client's own list state the
-outcome: **paid** and **written off**. The amount is what was due when the list was made. The
-suggestions have a sha256, and `--record` refuses any other, so a person records exactly what they
+outcome: **paid** and **written off**. The amount is what was due when the list was made, and only when
+the row's own figures cover it. A row marked paid that shows less, or no amount at all, is "check by
+hand": it says the invoice is closed, not how much came in. The suggestions have a sha256, and `--record` refuses any other, so a person records exactly what they
 read. They are recorded at evidence level "observed". A suggested outcome does not say why an
 invoice was paid, so attribution does not change.
 

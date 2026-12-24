@@ -89,6 +89,37 @@ def test_invoice_rows(ws, tmp_path, row, state):
     assert states(seen, r)["Chase Invoice 1031"] == state
 
 
+@pytest.mark.parametrize("figures,says", [   # amount, amount paid, open balance; 2,862.00 was owed
+    (',,', "doesn't say how much"),
+    ('"3,180.00",,n/a', "balance can't be read"),
+    ('"3,180.00",see note,0.00', "amount paid can't be read"),
+    ('"3,180.00","1,000.00",0.00', "$1,000.00 paid, less than the $2,862.00 owed"),
+    ('"2,000.00",,0.00', "$2,000.00, less than the $2,862.00 owed"),
+    (',,0.00', None), ('"2,862.00",,', None), (',"2,862.00",', None), ('"3,180.00","3,180.00",n/a', None),
+])
+def test_paid_states_an_amount_only_when_the_row_shows_one(ws, tmp_path, figures, says):
+    go(ws, "receivables")
+    row = "Example Builders,Elm St Retail,1031,,%s,Paid,,Invoice\n" % figures
+    seen = progress(ws, path=write(tmp_path, HEAD + row), client=CLIENT, now=LATER)
+    item = next(i for i in seen["items"] if i["row"] == 2)
+    if says:
+        assert item["state"] == "check" and says in item["note"] and "Marked Paid" in item["note"]
+        assert seen["suggested"] == [] and seen["paid_amount"] == 0
+    else:
+        assert [(s["outcome"], s["amount"]) for s in seen["suggested"]] == [("paid", 2862.0)]
+
+
+@pytest.mark.parametrize("figures,retainage,paid", [   # invoice 1017 had 2,070.00 to chase and 230.00 held back
+    ('"2,300.00",,0.00', "230.00", 2300.0), ('"2,300.00","2,300.00",', "", 2300.0),
+    (',"2,070.00",', "", 0),                 # covers the balance or the retainage, not both
+    ('"2,300.00",,', "230.00", 2070.0),      # nothing says the retainage was released
+])
+def test_an_invoice_and_its_retainage_share_what_the_row_shows(ws, tmp_path, figures, retainage, paid):
+    go(ws, "receivables")
+    row = "Sample General Contractors,Warehouse 9,1017,,%s,Paid,%s,Invoice\n" % (figures, retainage)
+    assert progress(ws, path=write(tmp_path, HEAD + row), client=CLIENT, now=LATER)["paid_amount"] == paid
+
+
 def test_an_invoice_on_two_rows_is_left_to_a_person(ws, tmp_path):
     r = go(ws, "receivables")
     row = 'Example Builders,Elm St Retail,1031,,"3,180.00",,0.00,Paid,,Invoice\n'

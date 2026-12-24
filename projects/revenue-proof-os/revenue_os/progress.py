@@ -10,8 +10,9 @@ each finding only what the newer file shows:
     leads      now has an owner or a next step, closed, or still flagged
 
 An outcome is suggested only where the file itself states one: an invoice the client's own list
-marks paid or written off. An invoice missing from an open-invoice list, or one with nothing owed
-and no word why, may have been paid, credited or voided, so it is left to a person. Nothing is
+marks paid or written off. "Paid" on a row whose figures don't cover what was owed says the invoice is
+closed, not how much came in. An invoice missing from an open-invoice list, or one with nothing owed and
+no word why, may have been paid, credited or voided. All of those are left to a person. Nothing is
 recorded until a person names the sha256 of the suggestions they read. The newer file is not kept.
 """
 from __future__ import annotations
@@ -156,7 +157,10 @@ def _invoices(ws, text, earlier, *, client, now, tz, zone) -> list:
             if kind == "invoice":
                 rows.setdefault(ws.pseudo(kind, "%s|%s" % (client.lower(), value)), []).append(
                     (line, {k: get(k) for k in cols}))
-    items = []
+    items, owed = [], {}
+    for f in earlier:  # an invoice's balance and its retainage are two findings on one row
+        own = _own("receivables", f["pids"])
+        owed[own] = owed.get(own, 0) + f["amount"]
     for f in earlier:
         own = _own("receivables", f["pids"])
         found = rows.get(own, []) if own else []
@@ -174,11 +178,29 @@ def _invoices(ws, text, earlier, *, client, now, tz, zone) -> list:
             items.append(_item(f, "check", "On %d rows of the newer file (%s)." % (
                 len(found), ", ".join(str(line) for line, _ in found))))
         else:
-            items.append(_invoice(f, found[0][0], found[0][1], today))
+            items.append(_invoice(f, found[0][0], found[0][1], today, round(owed[own], 2)))
     return items
 
 
-def _invoice(f: dict, row: int, v: dict, today) -> dict:
+def _unproven(f: dict, v: dict, owed: float, *, amount, paid, balance) -> str:
+    """Why a row marked paid doesn't show that what was owed came in, or "". Nothing owed on it is not enough
+    when the row's own figures add up to less: the rest was credited."""
+    if v["balance"] and balance is None:
+        return "its balance can't be read"
+    if v["paid"] and paid is None:
+        return "the amount paid can't be read"
+    figure = amount if paid is None else paid
+    if figure is None:
+        return "" if balance is not None else "the list doesn't say how much"
+    if figure < owed - CENT:
+        return "it shows %s%s, less than the %s owed when the list was made" % (
+            rv.money_text(figure), "" if paid is None else " paid", rv.money_text(owed))
+    if f["kind"] == "retainage_due" and balance is None and (v["retainage"] or v["retainage_pct"]):
+        return "it still lists retainage and shows no balance"
+    return ""
+
+
+def _invoice(f: dict, row: int, v: dict, today, owed: float) -> dict:
     status = lr.normalize_header(v["status"])
     amount, paid = parse_money(v["amount"]), parse_money(v["paid"]) if v["paid"] else None
     balance = parse_money(v["balance"]) if v["balance"] else None
@@ -187,6 +209,10 @@ def _invoice(f: dict, row: int, v: dict, today) -> dict:
     if status in PAID:
         if balance is not None and balance > CENT:
             return _item(f, "check", "Marked %s, but it shows %s owed." % (v["status"], rv.money_text(balance)), row)
+        why = _unproven(f, v, owed, amount=amount, paid=paid, balance=balance)
+        if why:
+            return _item(f, "check", "Marked %s, but %s. Ask what was received, then record that amount." % (
+                v["status"], why), row)
         return _item(f, "paid", "Marked %s. It was %s when the list was made." % (
             v["status"], rv.money_text(f["amount"])), row, v["status"])
     if status in WRITTEN_OFF:

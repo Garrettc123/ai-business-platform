@@ -131,6 +131,8 @@ revenue-os progress newer-list.csv --client "Client Name"
 - It shows each earlier finding's state: paid, still open, called back, given an owner, and so on.
 - If the client's list marks invoices paid or written off, it prints the command that records exactly
   those. Read them first, then run it with your name.
+- An invoice marked paid whose row shows no amount, or less than was owed, is "check by hand". Ask the
+  client what was received, then record that amount with `outcome`.
 - "Nothing owed now" and "not in the newer file" are questions for the client, not payments. Record
   them with `outcome` once you know.
 - A call back is not a booked job. Ask, then record `booked`, `spam` or `not_a_job`.
