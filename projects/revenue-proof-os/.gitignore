@@ -1,0 +1,3 @@
+# Build output of `pip install -e .`
+*.egg-info/
+build/
