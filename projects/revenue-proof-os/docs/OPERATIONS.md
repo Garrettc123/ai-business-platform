@@ -14,8 +14,9 @@ revenue-os status
 
 - Keep the workspace (`~/.garcar-revenue-os` or `$REVENUE_OS_HOME`) on an encrypted disk. It holds
   client files for up to 7 days.
-- Back up `revenue_os.db` and `secret.key` **together**. Without the key, memory cannot recognize
-  earlier subjects. Never put either file in a repository or a shared folder.
+- Set where backups go: `revenue-os settings --backup-folder /path/on/another/drive`. Then schedule
+  `revenue-os backup` every day (section 8). A backup holds the workspace key, so keep it as private
+  as the workspace. Never put one in a repository or a shared folder.
 - The payment link is a runtime setting. It must never appear in source control, documents or
   examples.
 
@@ -173,18 +174,38 @@ revenue-os memo MC-20270107-ABC123
 
 - Raw client files and deliverables are deleted 7 days after the file was received. The cover note
   tells the client so.
-- Every `run` and every `today` purges first. On other days `revenue-os purge` does it. Schedule it daily on
-  the machine that holds the workspace.
+- Every `run`, `today` and `backup` purges first. **Schedule `revenue-os backup` daily** on the machine
+  that holds the workspace, and both jobs are done:
+
+  ```bash
+  # Linux or macOS: crontab -e, then add (use the full path that `which revenue-os` prints)
+  15 6 * * * /full/path/to/revenue-os backup
+  ```
+
+  On Windows, make a daily Task Scheduler task that runs `revenue-os backup`. `today` says when the
+  last backup was made, and asks for one when a day was missed.
+- `backup` checks every copy by opening it, and keeps the newest 14. Client files and deliverables are
+  not in a backup: a copy there would outlive the 7-day promise.
+- **Test a restore** once a month, into a new folder. It never overwrites a workspace:
+  `revenue-os --home /tmp/restore-test restore /path/to/revenue-os-20270107-061500`. Check that it
+  says the audit chain is intact, look at `revenue-os --home /tmp/restore-test status`, then delete
+  the folder. After a real restore, run the client's file again for each engagement it names.
 - The purge covers the workspace only. Delete the client's file everywhere else it landed: the
   message or transfer it came by, the Downloads folder, any screenshots. Do the same for the
   delivered files in sent mail, since they hold the client's rows too. Use the same 7-day schedule.
   The missed-call page promises the log is deleted within 7 days of sending the list.
 - After the purge, `findings` shows each finding's key and decision as "(purged)". Counts, outcomes
   and the audit log remain; they hold no customer rows.
-- A client asking for earlier deletion: delete `engagements/<ID>/` for each of their engagements,
-  then tell them what remains. That is the engagement record: their business name, counts,
-  proposals and outcomes, kept as our business records. Memory holds only keyed pseudonyms that
-  cannot be reversed without the workspace key.
+- **A client asks to be forgotten.** `revenue-os forget --client "Client Name"` shows what is held.
+  Add `--confirm "Client Name" --by YOUR_NAME` to delete it: their files, findings, outcomes, memory,
+  and the text of every proposal, here and in the backups. There is no undo.
+  - Then delete your own copies: email, downloads, transfers, screenshots, sent files, and any
+    backup folder the command says it could not reach.
+  - Tell the client what stays: each engagement's number, offer, dates and our fee, for our books,
+    and an audit log that names proposals by number, not by client. What the learned layer took from
+    their outcomes is a few shared weights that can't be traced to them.
+  - Never type a client's name into an approval note. The audit log can't be changed, so the note
+    would stay. `forget` lists any entry that names them.
 
 ## 9. Weekly review
 
@@ -226,4 +247,4 @@ revenue-os check message.txt --purpose prospecting      # add --opted-out or --b
 | A deliverable went to the wrong person | Tell the client the same day. Record it in the proposal's note. Ask the recipient to delete it |
 | A number in a deliverable is wrong | Find the row in the client's file (each finding cites `file#Lrow`), correct the input with the client, run again, send the corrected version with a short note |
 | A lien date is past | Never guess. The finding is NEEDS_HUMAN and the deliverable says "Ask an attorney" |
-| The audit chain is broken | Stop approving. Restore the database from the last backup with its key, compare, and find the change |
+| The audit chain is broken | Stop approving. Restore the last backup into a new folder (section 8), compare, and find the change. `backup` keeps every older copy until the chain is whole |

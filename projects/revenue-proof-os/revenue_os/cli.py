@@ -15,10 +15,12 @@ from pathlib import Path
 
 from . import __version__
 from .approvals import ApprovalError, now_utc
+from .backup import KEEP, backup, restore
 from .daily import today, today_text
 from .engine import (DECISIONS, OFFERS, SETTINGS, RunError, Workspace, check_message, findings, mark_executed,
                      purge, record_outcome, run, status, write_queue_page)
 from .evidence import Level
+from .forget import about, forget
 from .intake import look, run_all, shell_word
 from .outcomes import OUTCOMES, OutcomeError, memorandum_text
 from .progress import progress, progress_text, record
@@ -156,6 +158,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     pg = sub.add_parser("purge", help="delete raw client files past retention, and expired memory")
     pg.add_argument("--now", type=parse_now)
+    b = sub.add_parser("backup", help="purge, then copy the memory, ledger, queue and key, and check the copy; run it "
+                                      "daily")
+    b.add_argument("--to", metavar="FOLDER", help="where to put it (default: the backup_folder setting)")
+    b.add_argument("--keep", type=int, default=KEEP, help="how many backups to keep there (default %d)" % KEEP)
+    b.add_argument("--now", type=parse_now)
+    rs = sub.add_parser("restore", help="rebuild a workspace from a backup, in the empty folder named by --home")
+    rs.add_argument("backup")
+    rs.add_argument("--now", type=parse_now)
+    fg = sub.add_parser("forget", help="show what is held on a client; with --confirm, delete it")
+    fg.add_argument("--client", required=True, help="the client's business name, as it was run")
+    fg.add_argument("--confirm", metavar="NAME", help="the client's name again: delete what is held on them")
+    fg.add_argument("--by", default="", help="who is doing this")
+    fg.add_argument("--now", type=parse_now)
     c = sub.add_parser("check", help="check a message you wrote against the claims and outreach rules")
     c.add_argument("file", help="a text file holding the message")
     c.add_argument("--purpose", required=True, choices=("prospecting", "deliverable", "client_draft"),
@@ -182,6 +197,8 @@ def emit(args, data, text: str):
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.command == "restore":  # before anything opens, and so creates, a workspace there
+            return cmd_restore(args)
         with Workspace(home_of(args)) as ws:
             return COMMANDS[args.command](ws, args)
     except (RunError, OutcomeError, ApprovalError, ValueError) as e:
@@ -353,6 +370,71 @@ def cmd_purge(ws, args) -> int:
     return 0
 
 
+def cmd_backup(ws, args) -> int:
+    done = backup(ws, to=args.to, keep=args.keep, at=args.now)
+    lines = ["Backed up and checked: %s (%d audit entries)" % (done["path"], done["audit_entries"]),
+             "It holds the memory, ledger, queue, audit log and key. Client files are not in it."]
+    if done["removed"]:
+        lines.append("Dropped %d older backup%s." % (len(done["removed"]), "" if len(done["removed"]) == 1 else "s"))
+    if not done["audit_intact"]:
+        lines.append("The audit log is broken at entry %s, so every older backup was kept. Compare them before "
+                     "approving anything." % done["first_bad"])
+    emit(args, done, "\n".join(lines))
+    return 0 if done["audit_intact"] else 4
+
+
+def cmd_restore(args) -> int:
+    done = restore(home_of(args), args.backup, at=args.now)
+    lines = ["Restored to %s: %d engagement%s as of %s." % (
+        done["home"], done["engagements"], "" if done["engagements"] == 1 else "s", done["made_at"]),
+        "Audit chain: %s (%d entries)" % ("intact" if done["audit_intact"] else "BROKEN at entry %s"
+                                          % done["first_bad"], done["audit_entries"])]
+    if done["run_again"]:
+        lines.append("Client files are not in a backup. Run the client's file again for: %s" % ", ".join(
+            done["run_again"]))
+    emit(args, done, "\n".join(lines))
+    return 0 if done["audit_intact"] else 4
+
+
+def cmd_forget(ws, args) -> int:
+    if not args.confirm:
+        held = about(ws, args.client)
+        lines = ["Held on %s:" % held["client"],
+                 "  Engagements: %s" % ", ".join(held["engagements"]),
+                 "  Files still here: %s" % (", ".join(held["with_files"]) or "none"),
+                 "  %d findings, %d outcomes, %d proposals, %d subjects in memory" % (
+                     held["findings"], held["outcomes"], held["proposals"], held["subjects"])]
+        lines += ["  Backups in %s" % folder for folder in held["backup_folders"]]
+        lines += ["", "Forgetting them deletes all of it, for good, and replaces those backups with a new one.",
+                  "What stays: each engagement's number, offer, dates and our fee, and the audit log."]
+        lines += _forget_notes(held)
+        lines += ["To do it: revenue-os forget --client %s --confirm %s --by YOUR_NAME" % (
+            shell_word(held["client"]), shell_word(held["client"]))]
+        emit(args, held, "\n".join(lines))
+        return 0
+    done = forget(ws, client=args.client, confirm=args.confirm, by=args.by, at=args.now)
+    lines = ["Forgot %s: %d engagement%s, %d findings, %d outcomes, %d proposals and %d subjects in memory." % (
+        done["client"], len(done["engagements"]), "" if len(done["engagements"]) == 1 else "s", done["findings"],
+        done["outcomes"], done["proposals"], done["subjects"])]
+    if done["backups_deleted"]:
+        lines.append("Deleted %d backup%s that held them, and made a new one." % (
+            len(done["backups_deleted"]), "" if len(done["backups_deleted"]) == 1 else "s"))
+    lines += _forget_notes(done)
+    lines.append("Now delete your own copies: email, downloads, transfers, screenshots and sent files.")
+    emit(args, done, "\n".join(lines))
+    return 0
+
+
+def _forget_notes(held: dict) -> list:
+    lines = []
+    if held["log_entries_naming_them"]:
+        lines.append("Audit log entries that name them, and can't be changed: %s." % ", ".join(
+            str(n) for n in held["log_entries_naming_them"]))
+    lines += ["Backups also went to %s, which isn't here now. Delete those yourself." % folder
+              for folder in held["backup_folders_not_found"]]
+    return lines
+
+
 def cmd_check(ws, args) -> int:
     path = Path(args.file)
     if not path.is_file():
@@ -406,7 +488,8 @@ def cmd_status(ws, args) -> int:
 
 COMMANDS = {"run": cmd_run, "today": cmd_today, "intake": cmd_intake, "progress": cmd_progress,
             "findings": cmd_findings, "queue": cmd_queue, "outcome": cmd_outcome, "terms": cmd_terms,
-            "memo": cmd_memo, "settings": cmd_settings, "purge": cmd_purge, "check": cmd_check,
+            "memo": cmd_memo, "settings": cmd_settings, "purge": cmd_purge, "backup": cmd_backup,
+            "forget": cmd_forget, "check": cmd_check,
             "audit": cmd_audit, "status": cmd_status}
 
 

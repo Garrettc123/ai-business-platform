@@ -21,8 +21,9 @@ from pathlib import Path
 
 from . import render
 from .approvals import APPROVED, BLOCKED, EXECUTED, EXPIRED, PENDING, now_utc
-from .engine import (NEEDS_HUMAN, NEGATIVE, OFFERS, POSITIVE, PROSPECTING_DAILY_LIMIT, RECOVER_NOW, Workspace,
-                     findings, prospecting_passed, purge, zone_of)
+from .backup import last_backup
+from .engine import (FORGOTTEN, NEEDS_HUMAN, NEGATIVE, OFFERS, POSITIVE, PROSPECTING_DAILY_LIMIT, RECOVER_NOW,
+                     Workspace, findings, prospecting_passed, purge, zone_of)
 from .intake import shell_word
 from .offers.lien_notices import day_text
 from .offers.missed_calls import local_text
@@ -37,6 +38,7 @@ LIEN_DAYS = 10            # the days the lien tool counts as "mail now"
 ASK_AFTER, ASK_UNTIL = timedelta(days=7), timedelta(days=45)   # after delivery: ask what happened
 MISSED_FOR = timedelta(days=14)   # how long an engagement that was never delivered stays on the list
 SENDS = ("delivery", "request_data")
+BACKUP_EVERY = timedelta(days=2)  # a daily backup that has missed a day
 
 
 def today(ws: Workspace, *, now: datetime | None = None, tz: str = "America/Chicago") -> dict:
@@ -62,7 +64,7 @@ def today(ws: Workspace, *, now: datetime | None = None, tz: str = "America/Chic
         add("Stop approving: the audit log is broken at entry %s" % bad, "Something changed or removed an entry. Find "
             "out what before approving anything else.", ["revenue-os audit"], first=True)
 
-    engagements = ws.ledger.engagements()
+    engagements = [e for e in ws.ledger.engagements() if e["client"] != FORGOTTEN]
     final = {(o["engagement"], o["finding_key"]) for o in ws.ledger.outcomes() if o["outcome"] in POSITIVE + NEGATIVE}
     newest_file, newest_offer = {}, {}
     for e in engagements:  # oldest first, so the newest engagement wins
@@ -82,7 +84,11 @@ def today(ws: Workspace, *, now: datetime | None = None, tz: str = "America/Chic
 
     items.sort(key=lambda i: (BANDS.index(i["band"]), not i["first"], i["due"] or "9", i["engagement"] or ""))
     local = now.astimezone(zone)
+    backed_up = last_backup(ws)
     result = {"at": ts(now), "day": day_text(local.date().isoformat()), "items": items,
+              "last_backup": ts(backed_up) if backed_up else None,
+              "backup_text": "Last backup: %s." % local_text(backed_up, zone) if backed_up else "Never backed up.",
+              "backup_due": bool(engagements) and (backed_up is None or now - backed_up > BACKUP_EVERY),
               "counts": {b: sum(1 for i in items if i["band"] == b) for b in BANDS},
               "prospecting_passed_today": len(prospecting_passed(ws, now, zone)),
               "prospecting_daily_limit": PROSPECTING_DAILY_LIMIT}
@@ -212,5 +218,6 @@ def today_text(result: dict) -> str:
         lines.append("    %s" % i["why"])
         lines += ["      " + d for d in i["do"]]
     lines += ["", "Prospecting messages checked today: %d of %d." % (result["prospecting_passed_today"],
-                                                                     result["prospecting_daily_limit"])]
+                                                                     result["prospecting_daily_limit"]),
+              result["backup_text"] + (" Back up now: revenue-os backup" if result["backup_due"] else "")]
     return "\n".join(lines)

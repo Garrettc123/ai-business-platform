@@ -107,8 +107,8 @@ class ApprovalQueue:
             (pid, ts(at), engagement, finding_key, action.value, title, canonical(payload), digest, status,
              canonical(found), ts(at + timedelta(days=ttl_days))))
         self.audit.append(ts(at), "system", "proposed" if status == PENDING else "blocked", pid,
-                          {"engagement": engagement, "action": action.value, "title": title, "sha256": digest,
-                           "violations": found})
+                          # No title: it names the client, and an entry can never be removed from the chain.
+                          {"engagement": engagement, "action": action.value, "sha256": digest, "violations": found})
         self.db.commit()
         return self.get(pid)
 
@@ -175,6 +175,21 @@ class ApprovalQueue:
                                 % (pid, item["status"]))
         self._set(pid, EXPIRED, at, "system", "superseded", {"by": by_pid})
         return self.get(pid)
+
+    def expire_one(self, pid: str, *, at: datetime, why: str) -> dict:
+        """A proposal that can no longer be carried out."""
+        self._set(pid, EXPIRED, at, "system", "expired", {"why": why})
+        return self.get(pid)
+
+    def forget(self, engagement: str):
+        """Drop what an engagement's proposals said. Their number, dates, status and sha256 stay, so the
+        audit log still matches them. The caller writes the one audit entry for the whole request."""
+        for p in self.list(engagement=engagement):
+            self.db.execute(
+                "UPDATE approvals SET title = '(forgotten)', payload = ?, violations = '[]', note = '', "
+                "execution_note = '', status = ? WHERE id = ?",
+                (canonical({"kind": p["payload"].get("kind"), "forgotten": True}),
+                 EXPIRED if p["status"] in (PENDING, APPROVED, BLOCKED) else p["status"], p["id"]))
 
     def expire(self, at: datetime) -> int:
         stale = [r[0] for r in self.db.execute("SELECT id FROM approvals WHERE status = ? AND expires_at < ?",

@@ -58,6 +58,7 @@ NEGATIVE = ("already_handled", "not_a_job", "spam", "lost", "written_off")  # no
 NOT_A_LEAD = ("spam", "not_a_job")
 FINDING_TTL_DAYS, OUTCOME_TTL_DAYS = 180, 365
 DEFAULT_BUSINESS = "Garcar Enterprise"
+FORGOTTEN = "(forgotten)"   # the client's name on an engagement they asked us to forget
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS decisions (
     engagement TEXT NOT NULL, finding_key TEXT NOT NULL, offer TEXT NOT NULL, kind TEXT NOT NULL,
@@ -67,7 +68,8 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 SETTINGS = {"business_name": "Business name on every message (default %s)." % DEFAULT_BUSINESS,
             "sender": "Your name, signed on every message.",
-            "payment_link_missed_calls": "The payment link sent after a client has seen their missed-call list."}
+            "payment_link_missed_calls": "The payment link sent after a client has seen their missed-call list.",
+            "backup_folder": "Where `backup` puts its copies (default: backups/ in the workspace)."}
 DRIFT = {
     "missed_calls": {"missed": (10, "%d missed calls this run, against a usual %g."),
                      "no_callback": (5, "%d missed callers with no call back, against a usual %g.")},
@@ -663,6 +665,8 @@ def zone_of(tz: str) -> ZoneInfo:
 def client_name(client: str) -> str:
     if not client or not client.strip():
         raise RunError("Name the client.")
+    if client.strip().lower() == FORGOTTEN:
+        raise RunError("%s marks clients who asked to be forgotten. Use a real name." % FORGOTTEN)
     return client.strip()
 
 

@@ -68,6 +68,9 @@ The full procedures: [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 | Command | What it does |
 |---|---|
+| `backup [--to FOLDER] [--keep N]` | Purge, then copy the memory, ledger, queue, audit log and key, and check the copy opens. Run it daily. Client files are never in it. Exits 4 on a broken audit log, and then keeps every older backup |
+| `restore BACKUP` | Rebuild a workspace from a backup, in the empty folder named by `--home`. Never overwrites one |
+| `forget --client NAME [--confirm NAME --by NAME]` | Show what is held on a client. With `--confirm`, delete it from the workspace and its backups |
 | `today` | One ranked list across every client: proposals to read, approved messages to send, blockers, promised turnarounds, lien dates, payments to ask for, outcomes to ask about. Each has its command. Purges first. Also written as `today.html` |
 | `intake FILE --client NAME [--run]` | Say what a client's file is, which offers can read it and what each would show. Stores nothing. `--run` runs every offer that fits (exit 1 if none does) |
 | `progress FILE --client NAME [--record SHA256 --by NAME]` | Match a client's newer export to the earlier findings: paid, called back, gap filled, still open. Records only outcomes the file states, and only the ones you read |
@@ -118,6 +121,8 @@ python -m flake8 .         # max line length 120
 ```
 revenue_os/
   engine.py        the RHNS engagement cycle: perceive, navigate, decide, check, deliberate, act, reflect
+  backup.py        backup, check and restore
+  forget.py        delete what is held on a client
   daily.py         today: what needs the founder, across every client
   intake.py        what a client's file is, and which offers can read it
   progress.py      what a newer file shows about earlier findings

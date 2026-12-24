@@ -22,6 +22,7 @@ def connect(path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(str(path))
     con.execute("PRAGMA foreign_keys=ON")
+    con.execute("PRAGMA secure_delete=ON")  # deleted rows are overwritten, not just unlinked
     con.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")
     con.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),))
     return con

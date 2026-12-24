@@ -189,16 +189,21 @@ class Ledger:
                 "refused": public and not public_ok}
 
     # ---- retention
+    @staticmethod
+    def delete_folder(home, folder: str):
+        """Delete an engagement's folder, and only inside the workspace's engagements folder."""
+        path = (Path(home) / folder).resolve()
+        root = (Path(home) / "engagements").resolve()
+        if root in path.parents and path.exists():
+            shutil.rmtree(path)
+
     def purge(self, at: datetime, home: Path) -> list[str]:
         """Delete the raw inputs and customer deliverables of engagements past their purge date.
         Counts, outcomes and the audit log stay; they hold no customer rows."""
         done = []
         for eid, folder in self.db.execute("SELECT id, folder FROM engagements WHERE purge_after IS NOT NULL AND "
                                            "purge_after <= ? AND purged_at IS NULL", (ts(at),)).fetchall():
-            path = (Path(home) / folder).resolve()
-            root = (Path(home) / "engagements").resolve()
-            if root in path.parents and path.exists():
-                shutil.rmtree(path)
+            self.delete_folder(home, folder)
             self.db.execute("UPDATE engagements SET purged_at = ? WHERE id = ?", (ts(at), eid))
             done.append(eid)
         self.db.commit()

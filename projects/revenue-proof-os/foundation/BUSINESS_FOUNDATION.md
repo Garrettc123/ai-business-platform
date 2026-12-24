@@ -201,16 +201,15 @@ Built and tested:
 - a daily list of what needs the founder, across every client;
 - intake that recognizes a client's file and shows what each offer would find in it;
 - progress, which reads a client's newer export and shows what happened to the earlier findings;
+- forgetting a client on request, with the audit chain kept intact;
+- a daily purge and backup in one command, with checked copies and a tested restore;
 - the `revenue-os` command.
 
 All of it is in this project, with 162 tests.
 
 Next, in order:
 
-1. A command to forget a client on request: delete their engagements' files, memory facts and
-   proposal texts, and keep the audit chain intact.
-2. Payment reconciliation: import the payment provider's CSV export and mark matching outcomes
+1. Payment reconciliation: import the payment provider's CSV export and mark matching outcomes
    reconciled. `progress` already reads what the client's own list says; this adds the payment record.
-3. A scheduled purge and backup job for the machine that holds the workspace.
-4. A two-person rule in software for public claims, once there is a second person.
-5. A local web view that approves from the page. `queue.html` and `today.html` are read-only.
+2. A two-person rule in software for public claims, once there is a second person.
+3. A local web view that approves from the page. `queue.html` and `today.html` are read-only.

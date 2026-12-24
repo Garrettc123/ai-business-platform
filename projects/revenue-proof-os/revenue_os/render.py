@@ -348,7 +348,8 @@ def today_page(result: dict) -> str:
             "<p class=\"muted\">Due %s</p>" % esc(i["due_text"]) if i["due_text"] else "", esc(i["why"]),
             "".join("<p><code>%s</code></p>" % esc(d) for d in i["do"])))
     body = "<h1>Today</h1><p class=\"muted\">%s. The software sends nothing; each step is yours to do.</p>%s" \
-           "<p class=\"muted\">Prospecting messages checked today: %d of %d.</p>" % (
+           "<p class=\"muted\">Prospecting messages checked today: %d of %d. %s%s</p>" % (
                esc(result["day"]), "".join(card(i) for i in result["items"]) or "<p>Nothing is waiting for you.</p>",
-               result["prospecting_passed_today"], result["prospecting_daily_limit"])
+               result["prospecting_passed_today"], result["prospecting_daily_limit"], esc(result["backup_text"]),
+               " <b>Back up now:</b> <code>revenue-os backup</code>" if result["backup_due"] else "")
     return page("Today", body)

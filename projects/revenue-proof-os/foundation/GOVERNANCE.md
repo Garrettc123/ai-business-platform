@@ -83,11 +83,13 @@ baseline. So below tier 2:
 
 | Rule | Code | Tests |
 |---|---|---|
-| Raw client files and deliverables are deleted 7 days after receipt. Delivery never extends that | `outcomes.py` `Ledger.delivered`, `Ledger.purge`; `engine.py` `purge` (every `run` and `today` purges first) | `test_engine.py::test_raw_files_are_deleted_after_seven_days`, `test_today.py::test_opening_the_list_deletes_files_past_retention`, `test_approval_is_bound_to_the_content_read` |
+| Raw client files and deliverables are deleted 7 days after receipt. Delivery never extends that | `outcomes.py` `Ledger.delivered`, `Ledger.purge`; `engine.py` `purge` (every `run`, `today` and `backup` purges first) | `test_engine.py::test_raw_files_are_deleted_after_seven_days`, `test_today.py::test_opening_the_list_deletes_files_past_retention`, `test_approval_is_bound_to_the_content_read` |
 | The purge deletes only inside the workspace's engagements folder | `Ledger.purge` | `test_governance.py::test_purge_deletes_only_inside_the_engagements_folder` |
 | Nothing outside the engagement folders holds a client's rows: `intake` stores nothing, `progress` keeps no copy of the newer file, and `today.html` holds clients, counts and commands only | `intake.py` `look`; `progress.py`; `daily.py` | `test_intake.py::test_each_example_is_recognized_and_nothing_is_stored`; `test_progress.py::test_it_works_after_the_raw_files_are_deleted_and_keeps_no_copy`; `test_today.py::test_the_page_never_holds_a_clients_rows` |
 | Memory holds keyed pseudonyms (HMAC-SHA256 with the workspace key), never raw phone numbers, names or companies | `rhns/store.py` `pseudonym`; `engine.py` `Workspace.pseudo` | `test_engine.py::test_no_raw_customer_identifiers_in_memory` |
 | Memory is per client: one client's records never inform another's | The client is part of every pseudonym | `test_engine.py::test_memory_is_per_client`, `test_same_client_is_remembered_next_week` |
+| A client can ask to be forgotten. Their files, findings, outcomes, memory and proposal texts are deleted, in the backups too, and other clients' records are untouched. It needs the client's name typed again and a named person | `forget.py` `forget`; `rhns/store.py` `connect` (`secure_delete`) | `test_backup_forget.py::test_forgetting_a_client_leaves_no_trace_of_them`, `test_forgetting_needs_the_name_again_and_a_person` |
+| Backups never hold client files or deliverables, so they can't outlive the 7 days. A backup counts only once its copy has been opened and checked, and a restore never overwrites a workspace | `backup.py` `backup`, `check`, `restore` | `test_backup_forget.py::test_a_backup_holds_no_client_files_and_is_owner_only`, `test_a_damaged_backup_is_refused`, `test_restore_never_overwrites_a_workspace`, `test_a_backup_restores_to_the_same_workspace` |
 | The workspace, its key and every engagement folder are owner-only | `engine.py` `Workspace`, `run`; `rhns/store.py` `workspace_secret` | `test_engine.py::test_the_workspace_is_owner_only` |
 | The payment link is a runtime setting, a single https address, and never in source | `engine.py` `Workspace.set_setting` | `test_engine.py::test_payment_link_setting`, `test_cli_round_trip` |
 | The message check stores only the message's sha256 and the rule names, never the text or the recipient | `engine.py` `check_message` | `test_engine.py::test_prospecting_messages_are_checked_and_limited_per_day` |
@@ -127,7 +129,8 @@ baseline. So below tier 2:
 | Rule | Code | Tests |
 |---|---|---|
 | These go into a hash-chained, append-only log: every proposal, approval, rejection, execution, outcome, change of terms and message check | `approvals.py` `AuditLog` | `test_governance.py::test_the_audit_chain_detects_tampering` |
-| A broken chain stops work: `audit` exits 4 | `cli.py` `cmd_audit` | `test_governance.py::test_the_audit_chain_detects_tampering` |
+| A broken chain stops work: `audit` and `backup` exit 4, and no older backup is dropped | `cli.py` `cmd_audit`; `backup.py` `backup` | `test_governance.py::test_the_audit_chain_detects_tampering`; `test_backup_forget.py::test_a_broken_audit_log_keeps_every_older_backup` |
+| Entries can't be removed, so the software never writes a client's name into one | `approvals.py` `ApprovalQueue.propose` | `test_backup_forget.py::test_the_audit_log_never_names_a_client` |
 
 ## 10. What people enforce
 
@@ -147,7 +150,10 @@ Software can't hold these. The founder does, by the procedures in
   tell who set it. Until there is a second person, nothing is published as a case study.
 - **Self-serve buyers.** Never ask them for their invoices; the lien tool promises they stay in the
   browser.
-- **Backups.** The database and `secret.key` are backed up together, and restores are tested.
+- **Backups.** `revenue-os backup` is scheduled daily, its folder is as private as the workspace, and a
+  restore is tested once a month.
+- **Forgetting.** `forget` covers the workspace and the backups it can reach. The founder deletes every
+  other copy, and never types a client's name into an approval note.
 - **Offer pages.** The published pages and this repository must agree. When an offer changes, the
   page, [OFFERS.md](OFFERS.md) and the code change together.
 

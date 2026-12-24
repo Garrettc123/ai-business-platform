@@ -187,8 +187,18 @@ The **Profit and ROI Evidence Memorandum** states only what the evidence support
 
 **Retention.** Raw client files and deliverables are deleted 7 days after the file was received.
 Delivery never extends that. The memory keeps counts, pseudonyms and facts with their own expiry.
-`run` and `today` purge before they start, so a workspace that is used stays clean.
+`run`, `today` and `backup` purge before they start, so a workspace that is used stays clean.
 `revenue-os purge` does it on demand.
+
+**Backup** (`backup.py`) copies the database and the key into one folder with a manifest of their
+sha256s, then opens the copy and checks it: file hashes, the database's own integrity check, and
+the audit chain. Only then does it count as a backup. **Restore** repeats the checks, refuses a folder
+that already holds a workspace, and expires proposals whose deliverables were never in the backup.
+
+**Forget** (`forget.py`) deletes a client's rows from every table, blanks the text of their proposals,
+and rewrites the database file, so nothing lingers in its free space. It then replaces every backup
+that held them. The engagement row stays under the name "(forgotten)". The audit chain stays whole:
+its entries name proposals by number and sha256, never by client.
 
 ## Offer engines (`offers/`)
 
@@ -211,6 +221,7 @@ $REVENUE_OS_HOME/                 owner-only (0700)
   secret.key                      pseudonym key, owner-only (never leaves the machine; back it up with the database)
   queue.html                      the approval queue as a page
   today.html                      what needs the founder, as of the last `today`
+  backups/                        checked copies of the database and key (or in `backup_folder`)
   engagements/<ENGAGEMENT-ID>/
     input/                        a copy of the client's file (deleted after 7 days)
     out/                          the client deliverables (deleted after 7 days)
