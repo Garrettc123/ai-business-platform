@@ -1,0 +1,7 @@
+Customer,Job,Invoice #,Due Date,Amount,Amount Paid,Open Balance,Status,Retainage,Type
+Example Builders,Elm St Retail,1031,11/07/2026,"3,180.00","3,180.00",0.00,Paid,,Invoice
+Example Builders,Elm St Retail,1044,12/05/2026,"4,200.00","2,000.00","2,200.00",Open,420.00,Invoice
+Sample General Contractors,Warehouse 9,1029,11/01/2026,950.00,,0.00,,,Invoice
+Sample General Contractors,Warehouse 9,1017,10/03/2026,"2,300.00",,"2,300.00",Open,230.00,Invoice
+Demo Construction,Pecan Plaza,1050,01/01/2027,"1,640.00",,"1,640.00",Written Off,,Invoice
+Demo Construction,Pecan Plaza,CM-12,12/22/2026,-120.00,,-120.00,,,Credit Memo

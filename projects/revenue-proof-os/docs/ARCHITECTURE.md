@@ -63,6 +63,38 @@ email). Examples the tests pin down:
   December 15, 2026 … This job's next notice, due January 15, 2027, leaves it out."
 - Retainage is linked without a date, because retainage notices follow their own rules.
 
+## Around the cycle
+
+Three commands use the cycle's parts without changing its rules.
+
+| Command | Layer | What it does |
+|---|---|---|
+| `intake` (`intake.py`) | REASON | Hands the file to each offer's own reader. An offer fits when its reader finds what it needs. Shows the summary and the rule decisions a run would start from, before memory and links. Writes nothing. With `--run`, runs every offer that fits, lien notices first, so HARMONY can link the chase list to the notice dates |
+| `progress` (`progress.py`) | FEEDBACK | Reads a newer export, turns its rows into the same pseudonyms, and matches them to the earlier findings. It works after the raw files are purged, and keeps no copy of the newer file |
+| `today` (`daily.py`) | NAVIGATION | Collects what every engagement waits for from the ledger, the queue and memory. Orders it by band (now, today, this week, when you can), then by due time |
+
+**What a newer file may say.** `progress` reports a state for each earlier finding:
+
+| Records | States |
+|---|---|
+| Invoices | marked paid, marked written off, voided, nothing owed now, lower balance, still open, not in the newer file, check by hand |
+| Calls | called back, got through, called again with no call back, no later call. Only calls after the list was made count |
+| Leads | closed, gaps filled, some gaps filled, still flagged, not in the newer file |
+
+Only two of these become suggested outcomes, because only there does the client's own list state the
+outcome: **paid** and **written off**. The amount is what was due when the list was made. The
+suggestions have a sha256, and `--record` refuses any other, so a person records exactly what they
+read. They are recorded at evidence level "observed". A suggested outcome does not say why an
+invoice was paid, so attribution does not change.
+
+Lien notice dates have no states of their own: a newer invoice list can't show whether a notice was
+mailed.
+
+**What sets a due time in `today`.** The turnaround on the offer page, counted from the first run (24
+hours for the missed-call list, a 48-hour target for the lead review); a job's lien mail-by date;
+the day the raw file is deleted. The earliest one wins. The list holds clients, counts and commands.
+It never holds a client's rows, because `today.html` is outside the folders the purge deletes.
+
 ## Memory (`rhns/`)
 
 | Module | Memory | Holds |
@@ -155,8 +187,8 @@ The **Profit and ROI Evidence Memorandum** states only what the evidence support
 
 **Retention.** Raw client files and deliverables are deleted 7 days after the file was received.
 Delivery never extends that. The memory keeps counts, pseudonyms and facts with their own expiry.
-`run` purges before it starts, so a workspace that is used stays clean. `revenue-os purge` does it
-on demand.
+`run` and `today` purge before they start, so a workspace that is used stays clean.
+`revenue-os purge` does it on demand.
 
 ## Offer engines (`offers/`)
 
@@ -178,6 +210,7 @@ $REVENUE_OS_HOME/                 owner-only (0700)
   revenue_os.db                   ledger, queue, audit log, memory, models, settings
   secret.key                      pseudonym key, owner-only (never leaves the machine; back it up with the database)
   queue.html                      the approval queue as a page
+  today.html                      what needs the founder, as of the last `today`
   engagements/<ENGAGEMENT-ID>/
     input/                        a copy of the client's file (deleted after 7 days)
     out/                          the client deliverables (deleted after 7 days)

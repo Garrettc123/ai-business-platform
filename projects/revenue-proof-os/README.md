@@ -50,12 +50,15 @@ Install it as a command with `pip install -e .`, which provides `revenue-os`.
 
 ```bash
 revenue-os settings --business-name "Garcar Enterprise" --sender "YOUR NAME"
-revenue-os run missed_calls call-log.csv --client "Client Name"   # deliverables + founder brief + proposals
+revenue-os today                                                   # what needs you now, most urgent first
+revenue-os intake call-log.csv --client "Client Name"              # what this file is, and what each offer would show
+revenue-os run missed_calls call-log.csv --client "Client Name"    # deliverables + founder brief + proposals
 revenue-os queue show A-1234abcd                                   # read exactly what would go out
 revenue-os queue approve A-1234abcd --by YOUR_NAME --sha256 <hash> # approves that content only
 #   ...send it yourself...
 revenue-os queue executed A-1234abcd --by YOUR_NAME
 revenue-os outcome MC-20270107-ABC123 <finding-key> booked --by YOUR_NAME --evidence "calendar entry 2027-01-08"
+revenue-os progress newer-export.csv --client "Client Name"        # what a newer file shows about earlier findings
 revenue-os memo MC-20270107-ABC123                                 # Profit and ROI Evidence Memorandum
 ```
 
@@ -65,6 +68,9 @@ The full procedures: [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 | Command | What it does |
 |---|---|
+| `today` | One ranked list across every client: proposals to read, approved messages to send, blockers, promised turnarounds, lien dates, payments to ask for, outcomes to ask about. Each has its command. Purges first. Also written as `today.html` |
+| `intake FILE --client NAME [--run]` | Say what a client's file is, which offers can read it and what each would show. Stores nothing. `--run` runs every offer that fits (exit 1 if none does) |
+| `progress FILE --client NAME [--record SHA256 --by NAME]` | Match a client's newer export to the earlier findings: paid, called back, gap filled, still open. Records only outcomes the file states, and only the ones you read |
 | `run OFFER FILE --client NAME` | Run an engagement: deliverables in `out/`, `founder-brief.md`, `report.json`, proposals |
 | `findings ENGAGEMENT [--decision D]` | List findings with their decision and key |
 | `queue list / show / approve / reject / executed` | The approval queue; approval needs the payload's sha256 |
@@ -90,6 +96,8 @@ Add `--json` before the command for machine-readable output. The workspace lives
   permission and review. `revenue-os check` holds any message a person writes to the same rules.
 - Raw client files are deleted 7 days after receipt; delivery never extends that.
 - Memory is per client: one client's records never inform another's.
+- A newer file proves only what it says. An invoice marked paid can be recorded as paid, once a person
+  names the sha256 of what they read. One with nothing owed, or missing from the list, is left to a person.
 - The learned layer reports only until it has 20 positive and 50 negative outcomes, and then may
   only add doubt.
 
@@ -99,7 +107,7 @@ Each rule, the code that enforces it and its test: [foundation/GOVERNANCE.md](fo
 
 ```bash
 cd projects/revenue-proof-os
-python -m pytest -q        # 112 tests, including golden parity with the published browser tools
+python -m pytest -q        # 162 tests, including golden parity with the published browser tools
 python -m flake8 .         # max line length 120
 ```
 
@@ -110,6 +118,9 @@ python -m flake8 .         # max line length 120
 ```
 revenue_os/
   engine.py        the RHNS engagement cycle: perceive, navigate, decide, check, deliberate, act, reflect
+  daily.py         today: what needs the founder, across every client
+  intake.py        what a client's file is, and which offers can read it
+  progress.py      what a newer file shows about earlier findings
   cli.py           the revenue-os command
   offers/          the four offer engines (the lien calendar and lead-list preview are parity-tested)
   rhns/            store, knowledge graph, learner, search, procedural memory, episodes, deliberation

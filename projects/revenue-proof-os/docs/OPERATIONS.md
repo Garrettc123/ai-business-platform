@@ -19,7 +19,16 @@ revenue-os status
 - The payment link is a runtime setting. It must never appear in source control, documents or
   examples.
 
+**Each morning:** `revenue-os today`. It lists what needs you across every client, most urgent
+first, with the command for each. It also deletes files past their 7 days and tells you to delete
+your own copies. `today.html` in the workspace is the same list as a page.
+
 ## 2. Take in a file
+
+Not sure what a client sent, or which offer it suits? `revenue-os intake FILE --client "Client Name"`
+says which offers can read it and what each would show, and stores nothing. Use it on the day a file
+arrives: the turnaround in `today` counts from the first run. A file that fits two offers is not
+permission to deliver both. Deliver what the client asked for, and mention the other.
 
 Ask the client for the export each offer reads. One file per engagement.
 
@@ -104,6 +113,21 @@ revenue-os outcome GP-20270107-DEF456 <key> paid     --by YOUR_NAME --amount 286
 revenue-os outcome MC-20270107-ABC123 <key> spam     --by YOUR_NAME --evidence "client call notes 2027-01-08"
 ```
 
+**From a newer export.** When the client sends a newer invoice list, call log or lead list, let it say
+what it can:
+
+```bash
+revenue-os progress newer-list.csv --client "Client Name"
+```
+
+- It shows each earlier finding's state: paid, still open, called back, given an owner, and so on.
+- If the client's list marks invoices paid or written off, it prints the command that records exactly
+  those. Read them first, then run it with your name.
+- "Nothing owed now" and "not in the newer file" are questions for the client, not payments. Record
+  them with `outcome` once you know.
+- A call back is not a booked job. Ask, then record `booked`, `spam` or `not_a_job`.
+- The newer file is not copied into the workspace. Delete your own copy within 7 days, like any other.
+
 | Outcome | Use when |
 |---|---|
 | `paid`, `recovered` | Money was received. Needs `--amount` |
@@ -149,7 +173,7 @@ revenue-os memo MC-20270107-ABC123
 
 - Raw client files and deliverables are deleted 7 days after the file was received. The cover note
   tells the client so.
-- Every `run` purges first. On days without a run, `revenue-os purge` does it. Schedule it daily on
+- Every `run` and every `today` purges first. On other days `revenue-os purge` does it. Schedule it daily on
   the machine that holds the workspace.
 - The purge covers the workspace only. Delete the client's file everywhere else it landed: the
   message or transfer it came by, the Downloads folder, any screenshots. Do the same for the

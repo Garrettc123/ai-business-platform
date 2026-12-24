@@ -74,9 +74,23 @@ September work whose own notice date passed on December 15, so the brief says th
 leaves it out; its retainage is flagged as following separate retainage notice rules, which
 neither tool works out.
 
+## Two weeks later (`receivables/open-invoices-later.csv`)
+
+The same client's newer invoice list, matched to the chase list above.
+
+```bash
+python -m revenue_os progress examples/receivables/open-invoices-later.csv --client "Example Electric LLC" \
+  --now 2027-01-20T15:00:00Z
+```
+
+Expected: 1031 marked paid ($2,862.00, the amount due when the list was made) and 1050 written off, both
+offered for recording. 1029 has nothing owed but no word why, 1044 is down to $1,780.00, 1017 and its
+retainage are still open, and 1053 is not in the newer file. Those are left to a person.
+
 ## Then
 
 ```bash
+python -m revenue_os today --now $NOW
 python -m revenue_os queue list
 python -m revenue_os status
 open $REVENUE_OS_HOME/queue.html     # or xdg-open

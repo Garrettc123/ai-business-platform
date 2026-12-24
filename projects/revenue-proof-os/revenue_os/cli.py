@@ -15,10 +15,13 @@ from pathlib import Path
 
 from . import __version__
 from .approvals import ApprovalError, now_utc
+from .daily import today, today_text
 from .engine import (DECISIONS, OFFERS, SETTINGS, RunError, Workspace, check_message, findings, mark_executed,
                      purge, record_outcome, run, status, write_queue_page)
 from .evidence import Level
+from .intake import look, run_all, shell_word
 from .outcomes import OUTCOMES, OutcomeError, memorandum_text
+from .progress import progress, progress_text, record
 
 DEFAULT_HOME = "~/.garcar-revenue-os"
 
@@ -42,6 +45,34 @@ def yes_no(value: str) -> int:
     raise argparse.ArgumentTypeError("answer yes or no")
 
 
+def add_file_options(r):
+    """The options every command that reads a client's file shares."""
+    r.add_argument("--client", required=True, help="the client's business name")
+    r.add_argument("--tz", default="America/Chicago", help="the client's time zone (default America/Chicago)")
+    r.add_argument("--now", type=parse_now, help="run as of this time (ISO 8601); default now")
+
+
+def add_offer_options(r):
+    r.add_argument("--scope-confirmed", action="store_true",
+                   help="lien notices: the client confirmed private commercial jobs, hired by a contractor, "
+                        "prime contract 2022 or later")
+    r.add_argument("--stale-after-days", type=float, help="lead review: the team's own limit for an open lead")
+    r.add_argument("--response-target-minutes", type=float, help="lead review: the team's own response target")
+    r.add_argument("--most-recent", action="store_true", help="lead review: over 50 records, review the 50 newest")
+    r.add_argument("--assign-within-minutes", type=float, help="lead review rules: assignment time the team chose")
+    r.add_argument("--backup", help="lead review rules: who steps in")
+    r.add_argument("--review-cadence", help="lead review rules: e.g. 'every Monday'")
+    r.add_argument("--budget", type=int, default=20000, help="evidence-search step budget")
+
+
+def offer_options(args) -> dict:
+    return {"scope_confirmed": args.scope_confirmed, "stale_after_days": args.stale_after_days,
+            "response_target_minutes": args.response_target_minutes,
+            "select": "most_recent" if args.most_recent else None,
+            "assign_within_minutes": args.assign_within_minutes, "backup": args.backup,
+            "review_cadence": args.review_cadence, "budget": args.budget}
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="revenue-os", description="Garcar Revenue Proof OS: client files in; "
                                 "deliverables, decisions and approval proposals out. It never sends anything.")
@@ -53,19 +84,24 @@ def build_parser() -> argparse.ArgumentParser:
     r = sub.add_parser("run", help="run an engagement on a client's file")
     r.add_argument("offer", choices=sorted(OFFERS))
     r.add_argument("file")
-    r.add_argument("--client", required=True, help="the client's business name")
-    r.add_argument("--tz", default="America/Chicago", help="the client's time zone (default America/Chicago)")
-    r.add_argument("--now", type=parse_now, help="run as of this time (ISO 8601); default now")
-    r.add_argument("--scope-confirmed", action="store_true",
-                   help="lien notices: the client confirmed private commercial jobs, hired by a contractor, "
-                        "prime contract 2022 or later")
-    r.add_argument("--stale-after-days", type=float, help="lead review: the team's own limit for an open lead")
-    r.add_argument("--response-target-minutes", type=float, help="lead review: the team's own response target")
-    r.add_argument("--most-recent", action="store_true", help="lead review: over 50 records, review the 50 newest")
-    r.add_argument("--assign-within-minutes", type=float, help="lead review rules: assignment time the team chose")
-    r.add_argument("--backup", help="lead review rules: who steps in")
-    r.add_argument("--review-cadence", help="lead review rules: e.g. 'every Monday'")
-    r.add_argument("--budget", type=int, default=20000, help="evidence-search step budget")
+    add_file_options(r)
+    add_offer_options(r)
+
+    td = sub.add_parser("today", help="what needs you now, across every client, most urgent first")
+    td.add_argument("--tz", default="America/Chicago", help="your time zone (default America/Chicago)")
+    td.add_argument("--now", type=parse_now)
+
+    i = sub.add_parser("intake", help="see what a client's file is and what each offer would show; stores nothing")
+    i.add_argument("file")
+    add_file_options(i)
+    add_offer_options(i)
+    i.add_argument("--run", action="store_true", help="then run every offer that fits")
+
+    g = sub.add_parser("progress", help="see what a client's newer file shows about earlier findings")
+    g.add_argument("file")
+    add_file_options(g)
+    g.add_argument("--record", metavar="SHA256", help="record the outcomes you read, named by the sha256 shown")
+    g.add_argument("--by", help="who is recording them")
 
     f = sub.add_parser("findings", help="list an engagement's findings and decisions")
     f.add_argument("engagement")
@@ -154,12 +190,13 @@ def main(argv=None) -> int:
 
 
 def cmd_run(ws, args) -> int:
-    options = {"scope_confirmed": args.scope_confirmed, "stale_after_days": args.stale_after_days,
-               "response_target_minutes": args.response_target_minutes,
-               "select": "most_recent" if args.most_recent else None,
-               "assign_within_minutes": args.assign_within_minutes, "backup": args.backup,
-               "review_cadence": args.review_cadence, "budget": args.budget}
-    report = run(ws, offer=args.offer, path=args.file, client=args.client, now=args.now, tz=args.tz, options=options)
+    report = run(ws, offer=args.offer, path=args.file, client=args.client, now=args.now, tz=args.tz,
+                 options=offer_options(args))
+    emit(args, report, run_text(report))
+    return 0
+
+
+def run_text(report: dict) -> str:
     lines = ["Engagement %s · %s for %s" % (report["engagement"], report["offer_name"], report["client"]),
              "Deliverables (for the client): %s/out/" % report["folder"]]
     lines += ["  " + name for name in report["deliverables"]]
@@ -171,7 +208,47 @@ def cmd_run(ws, args) -> int:
         lines.append("  %s %s · %s" % (p["id"], p["status"], p["title"]))
         lines += ["    blocked: " + v for v in p["violations"]]
     lines.append("Read one with: revenue-os queue show <id>")
-    emit(args, report, "\n".join(lines))
+    return "\n".join(lines)
+
+
+def cmd_today(ws, args) -> int:
+    result = today(ws, now=args.now, tz=args.tz)
+    emit(args, result, today_text(result) + "\nAs a page: %s" % result["page"])
+    return 0
+
+
+def cmd_intake(ws, args) -> int:
+    options = offer_options(args)
+    seen = look(ws, path=args.file, client=args.client, now=args.now, tz=args.tz, options=options)
+    if args.run:
+        reports = run_all(ws, seen, path=args.file, now=args.now, tz=args.tz, options=options)
+        emit(args, {**seen, "reports": reports}, "\n\n".join(run_text(r) for r in reports))
+        return 0
+    lines = ["%s for %s" % (seen["file"], seen["client"])]
+    for item in seen["fits"]:
+        lines.append("Fits the %s: %s" % (item["name"], item["needs"] or item["shows"]))
+        if item["decisions"]:
+            lines.append("  Decisions before memory: " + ", ".join(
+                "%s %d" % (d, item["decisions"][d]) for d in DECISIONS if d in item["decisions"]))
+        lines += ["  First: " + item["before"]] if item["before"] else []
+        lines.append("  Run it: " + item["command"])
+    lines += ["Not the %s: %s" % (o["name"], o["why"]) for o in seen["others"]]
+    lines.append("Nothing was stored." + (" To run every offer that fits, add --run." if seen["fits"] else ""))
+    emit(args, seen, "\n".join(lines))
+    return 0 if seen["fits"] else 1
+
+
+def cmd_progress(ws, args) -> int:
+    if args.record and not (args.by or "").strip():
+        raise RunError("Say who is recording these outcomes, with --by.")
+    seen = progress(ws, path=args.file, client=args.client, now=args.now, tz=args.tz)
+    if args.record:
+        done = record(ws, seen, sha256=args.record, by=args.by, at=args.now)
+        emit(args, {**seen, "recorded": done}, "Recorded %d outcome%s." % (len(done), "" if len(done) == 1 else "s"))
+        return 0
+    command = "revenue-os progress %s --client %s%s" % (
+        shell_word(args.file), shell_word(seen["client"]), "" if args.tz == "America/Chicago" else " --tz " + args.tz)
+    emit(args, seen, progress_text(seen, command))
     return 0
 
 
@@ -327,8 +404,9 @@ def cmd_status(ws, args) -> int:
     return 0
 
 
-COMMANDS = {"run": cmd_run, "findings": cmd_findings, "queue": cmd_queue, "outcome": cmd_outcome,
-            "terms": cmd_terms, "memo": cmd_memo, "settings": cmd_settings, "purge": cmd_purge, "check": cmd_check,
+COMMANDS = {"run": cmd_run, "today": cmd_today, "intake": cmd_intake, "progress": cmd_progress,
+            "findings": cmd_findings, "queue": cmd_queue, "outcome": cmd_outcome, "terms": cmd_terms,
+            "memo": cmd_memo, "settings": cmd_settings, "purge": cmd_purge, "check": cmd_check,
             "audit": cmd_audit, "status": cmd_status}
 
 

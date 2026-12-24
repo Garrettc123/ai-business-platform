@@ -336,3 +336,19 @@ def queue_page(pending: list, recent: list) -> str:
                "".join("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
                    esc(p["id"]), esc(p["status"]), esc(p["title"]), esc(p.get("decided_by") or "")) for p in recent))
     return page("Approval queue", body)
+
+
+def today_page(result: dict) -> str:
+    """The founder's list for the day. It holds client names, counts and commands, never a client's rows."""
+    tags = {"now": "now", "today": "check"}
+
+    def card(i):
+        return ("<div class=\"letter\"><span class=\"tag %s\">%s</span> <b>%s</b>%s<p>%s</p>%s</div>" % (
+            tags.get(i["band"], ""), esc(i["band"]), esc(i["what"]),
+            "<p class=\"muted\">Due %s</p>" % esc(i["due_text"]) if i["due_text"] else "", esc(i["why"]),
+            "".join("<p><code>%s</code></p>" % esc(d) for d in i["do"])))
+    body = "<h1>Today</h1><p class=\"muted\">%s. The software sends nothing; each step is yours to do.</p>%s" \
+           "<p class=\"muted\">Prospecting messages checked today: %d of %d.</p>" % (
+               esc(result["day"]), "".join(card(i) for i in result["items"]) or "<p>Nothing is waiting for you.</p>",
+               result["prospecting_passed_today"], result["prospecting_daily_limit"])
+    return page("Today", body)

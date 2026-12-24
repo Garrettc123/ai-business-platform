@@ -27,6 +27,11 @@ def ts(t: datetime) -> str:
     return t.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def from_ts(text: str) -> datetime:
+    """The time `ts` wrote."""
+    return datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+
+
 class KnowledgeGraph:
     def __init__(self, con):
         self.con = con

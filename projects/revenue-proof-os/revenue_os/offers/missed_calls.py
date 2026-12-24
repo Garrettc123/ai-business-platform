@@ -279,7 +279,7 @@ def check_log(text: str, *, source: str = "call-log.csv", tz: str = "America/Chi
         caveats.append("The log covers only %d day%s." % (coverage["days"], "" if coverage["days"] == 1 else "s"))
     result = {"status": "ok", "source": source, "coverage": coverage, "counts": counts, "no_callback": [],
               "called_back": [], "check": [], "withheld": {"missed": len(withheld), "rows": withheld},
-              "unreadable": unreadable, "caveats": caveats, "findings": []}
+              "unreadable": unreadable, "caveats": caveats, "findings": [], "calls": calls}
     if not calls:
         result.update(status="empty", message="No readable calls in this log.")
         return result

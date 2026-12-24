@@ -11,7 +11,7 @@ This repository brings together seven formerly separate repositories. Each one l
 | [`projects/ai-co-founder`](projects/ai-co-founder) | AI co-founder web app | Vite / React / TS / shadcn | build + vitest |
 | [`projects/ai-infrastructure-architect-master`](projects/ai-infrastructure-architect-master) | Infrastructure brain: agents, Terraform, k8s, orchestration | Python / Terraform | syntax |
 | [`projects/ai-swarm-crypto-bounty-system`](projects/ai-swarm-crypto-bounty-system) | Read-only bug-bounty discovery and triage | Python | 117 tests |
-| [`projects/revenue-proof-os`](projects/revenue-proof-os) | Garcar Enterprise's back office on RHNS: the four offer engines, an approval queue, an outcome ledger and the evidence memorandum. Also the business foundation | Python 3.10+, standard library only | 112 tests + flake8 |
+| [`projects/revenue-proof-os`](projects/revenue-proof-os) | Garcar Enterprise's back office on RHNS: the four offer engines, an approval queue, an outcome ledger and the evidence memorandum. Also the business foundation | Python 3.10+, standard library only | 162 tests + flake8 |
 
 ## Quick start
 

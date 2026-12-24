@@ -37,7 +37,7 @@ from .offers.missed_calls import check_log, normalize_number
 from .outcomes import OUTCOMES, Ledger, OutcomeError
 from .rhns.deliberation import Check, deliberate
 from .rhns.episodes import Episodes
-from .rhns.graph import KnowledgeGraph, ts
+from .rhns.graph import KnowledgeGraph, from_ts, ts
 from .rhns.learner import DOUBT_BELOW, MIN_NEGATIVES, MIN_POSITIVES, ModelStore, feature_names, hash_features
 from .rhns.procedural import ProceduralMemory
 from .rhns.search import StepBudget, best_first
@@ -200,6 +200,18 @@ def _missed_calls(c: Cycle) -> Perceived:
                      render.missed_calls(result, c.client), summary, result["status"], result.get("message", ""))
 
 
+def lead_identities(headers: list, record: dict) -> list:
+    """Who a lead record is about: its phone numbers and emails, or its name when it has neither."""
+    values = record["values"]
+    phones = [h for h in headers if re.search(r"phone|mobile|cell", h, re.I)]
+    emails = [h for h in headers if re.search(r"e-?mail", h, re.I)]
+    ids = [("phone", k) for k in (normalize_number(values.get(h, ""))[1] for h in phones) if k]
+    ids += [("email", v) for v in (values.get(h, "").strip().lower() for h in emails) if "@" in v]
+    if not ids and lr.column(headers, lr.NAME) is not None and record["name"]:
+        ids.append(("lead", record["name"].lower()))
+    return ids
+
+
 def _lead_review(c: Cycle) -> Perceived:
     o = c.options
     try:
@@ -215,19 +227,8 @@ def _lead_review(c: Cycle) -> Perceived:
     rules = lr.follow_up_rules(team=c.client, assign_within_minutes=o.get("assign_within_minutes"),
                                response_target_minutes=o.get("response_target_minutes"), backup=o.get("backup"),
                                stale_after_days=o.get("stale_after_days"), review_cadence=o.get("review_cadence"))
-    headers = parsed["headers"]
-    phones = [h for h in headers if re.search(r"phone|mobile|cell", h, re.I)]
-    emails = [h for h in headers if re.search(r"e-?mail", h, re.I)]
-    has_name = lr.column(headers, lr.NAME) is not None
     by_row = {m["row"]: m for m in result["records"]}
-    identities = {}
-    for f in result["findings"]:
-        m = by_row[f.data["row"]]
-        ids = [("phone", k) for k in (normalize_number(m["values"].get(h, ""))[1] for h in phones) if k]
-        ids += [("email", v) for v in (m["values"].get(h, "").strip().lower() for h in emails) if "@" in v]
-        if not ids and has_name and m["name"]:
-            ids.append(("lead", m["name"].lower()))
-        identities[f.key] = ids
+    identities = {f.key: lead_identities(parsed["headers"], by_row[f.data["row"]]) for f in result["findings"]}
     count = result["count"]
     summary = {"records_in_file": count["records_in_file"], "records_reviewed": count["records_reviewed"],
                "selection": count["selection"], "flagged": count["flagged"],
@@ -254,7 +255,7 @@ def _lien_notices(c: Cycle) -> Perceived:
                      render.lien_notices(jobs, read, c.client, today), summary, lien_dates=dates)
 
 
-def _invoice_identities(inv: dict) -> list:
+def invoice_identities(inv: dict) -> list:
     gc, sep, rest = inv["customer"].partition(":")
     customer, job = ln._key(gc), inv["job"] or (rest if sep else "")
     ids = [("customer", customer)] if customer else []
@@ -273,7 +274,7 @@ def _receivables(c: Cycle) -> Perceived:
     summary = {k: s[k] for k in ("as_of", "invoices_open", "owed", "past_due", "past_due_count", "retainage_held",
                                  "retainage_past_release", "not_yet_due")}
     summary.update(chase=len(chase["all"]), skipped=len(read["skipped"]))
-    return Perceived(chase["findings"], {f.key: _invoice_identities(by_row[f.data["row"]]) for f in chase["findings"]},
+    return Perceived(chase["findings"], {f.key: invoice_identities(by_row[f.data["row"]]) for f in chase["findings"]},
                      render.receivables(chase, c.client), summary)
 
 
@@ -610,7 +611,7 @@ def _proposals(c: Cycle, p: Perceived, files: dict, check_first: list) -> list:
     payload = {"kind": "delivery", "engagement": c.eid, "offer": c.offer, "client": c.client,
                "files": {name: hashlib.sha256(text.encode("utf-8")).hexdigest()
                          for name, text in sorted(files.items())},
-               "message": note, "summary": _summary_text(c.offer, p.summary), "check_first": check_first}
+               "message": note, "summary": summary_text(c.offer, p.summary), "check_first": check_first}
     if c.offer == "lien_notices":
         payload["scope_confirmed"] = p.summary["scope_confirmed"]
     out.append(_propose(ws, eid=c.eid, title="Send the %s to %s" % (OFFERS[c.offer]["name"], c.client),
@@ -628,7 +629,7 @@ def _proposals(c: Cycle, p: Perceived, files: dict, check_first: list) -> list:
     return out
 
 
-def _summary_text(offer: str, s: dict) -> str:
+def summary_text(offer: str, s: dict) -> str:
     if offer == "missed_calls":
         return "%s: %d missed, %d with no call back in the log, %d called back, %d to check, %d unreadable rows." % (
             s["coverage"], s["missed"], s["no_callback"], s["called_back"], s["check"], s["unreadable"])
@@ -652,34 +653,60 @@ def write_queue_page(ws: Workspace) -> Path:
 
 # ---- the cycle ------------------------------------------------------------------------------------
 
-def run(ws: Workspace, *, offer: str, path, client: str, now: datetime | None = None, tz: str = "America/Chicago",
-        options: dict | None = None) -> dict:
-    if offer not in OFFERS:
-        raise RunError("Unknown offer %s. Offers: %s" % (offer, ", ".join(OFFERS)))
-    if not client or not client.strip():
-        raise RunError("Name the client.")
-    client = client.strip()
+def zone_of(tz: str) -> ZoneInfo:
     try:
-        zone = ZoneInfo(tz)
+        return ZoneInfo(tz)
     except (ZoneInfoNotFoundError, ValueError):
         raise RunError("Unknown time zone %s. Use a name like America/Chicago." % tz) from None
-    options = dict(options or {})
-    now = (now or now_utc()).astimezone(timezone.utc)
+
+
+def client_name(client: str) -> str:
+    if not client or not client.strip():
+        raise RunError("Name the client.")
+    return client.strip()
+
+
+def client_file(path) -> tuple[str, str]:
+    """(the file's text, the sha256 of its bytes)."""
     path = Path(path)
     if not path.is_file():
         raise RunError("No file at %s." % path)
-    purge(ws, now)
-    text = read_text(path)
-    input_sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    return read_text(path), hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def open_cycle(ws: Workspace, *, offer: str, path, client: str, now: datetime | None = None,
+               tz: str = "America/Chicago", options: dict | None = None) -> tuple[Cycle, str]:
+    """The checked inputs of one engagement, and the file's sha256. Nothing is stored."""
+    if offer not in OFFERS:
+        raise RunError("Unknown offer %s. Offers: %s" % (offer, ", ".join(OFFERS)))
+    client, zone = client_name(client), zone_of(tz)
+    now = (now or now_utc()).astimezone(timezone.utc)
+    text, input_sha = client_file(path)
     today = now.astimezone(zone).date()
     eid = engagement_id(offer, client, input_sha, today)
-    cycle = Cycle(ws, eid, offer, client, safe_name(path.name), text, now, tz, today, options)
+    source = safe_name(Path(path).name)
+    return Cycle(ws, eid, offer, client, source, text, now, tz, today, dict(options or {})), input_sha
+
+
+def perceive(cycle: Cycle) -> Perceived:
+    """What the offer engine sees in the file. Reads only."""
     try:
-        perceived = PERCEIVE[offer](cycle)
+        return PERCEIVE[cycle.offer](cycle)
     except RunError:
         raise
     except ValueError as e:
         raise RunError(str(e)) from None
+
+
+def run(ws: Workspace, *, offer: str, path, client: str, now: datetime | None = None, tz: str = "America/Chicago",
+        options: dict | None = None) -> dict:
+    cycle, input_sha = open_cycle(ws, offer=offer, path=path, client=client, now=now, tz=tz, options=options)
+    path, client, now, today, eid, options = (Path(path), cycle.client, cycle.now, cycle.today, cycle.eid,
+                                              cycle.options)
+    purge(ws, now)
+    if not path.is_file():
+        raise RunError("%s was past retention and has been deleted. Ask the client for a new export." % path)
+    perceived = perceive(cycle)
 
     folder = ws.home / "engagements" / eid
     out_dir = folder / "out"
@@ -857,6 +884,13 @@ def findings(ws: Workspace, eid: str) -> list:
 PROSPECTING_DAILY_LIMIT = 20
 
 
+def prospecting_passed(ws: Workspace, at: datetime, zone: ZoneInfo) -> set:
+    """The sha256 of each prospecting message that passed `check` on the local day of `at`."""
+    return {e["detail"]["sha256"] for e in ws.queue.audit.entries("outreach")
+            if e["event"] == "checked" and e["detail"].get("purpose") == "prospecting" and e["detail"].get("ok")
+            and from_ts(e["at"]).astimezone(zone).date() == at.astimezone(zone).date()}
+
+
 def check_message(ws: Workspace, text: str, *, purpose: str, opted_out: bool = False, bounced: bool = False,
                   tz: str = "America/Chicago", at: datetime | None = None) -> dict:
     """Hold a message a person wrote to the claims and outreach rules before anyone sends it.
@@ -866,18 +900,10 @@ def check_message(ws: Workspace, text: str, *, purpose: str, opted_out: bool = F
     passing message of a day is refused: the daily limit does not depend on anyone's memory."""
     if not text.strip():
         raise RunError("The message is empty.")
-    try:
-        zone = ZoneInfo(tz)
-    except (ZoneInfoNotFoundError, ValueError):
-        raise RunError("Unknown time zone %s. Use a name like America/Chicago." % tz) from None
+    zone = zone_of(tz)
     at = (at or now_utc()).astimezone(timezone.utc)
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    today = at.astimezone(zone).date()
-    passed_today = {e["detail"]["sha256"] for e in ws.queue.audit.entries("outreach")
-                    if e["event"] == "checked" and e["detail"].get("purpose") == "prospecting" and e["detail"].get("ok")
-                    and datetime.strptime(e["at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-                    .astimezone(zone).date() == today}
-    passed_today.discard(digest)
+    passed_today = prospecting_passed(ws, at, zone) - {digest}
     signature = ws.signature()
     violations = check_outreach(text, purpose=purpose, sender=signature,
                                 contact=Contact(opted_out=opted_out, bounced=bounced),
@@ -918,5 +944,5 @@ def status(ws: Workspace) -> dict:
     }
 
 
-__all__ = ["Workspace", "RunError", "run", "record_outcome", "mark_executed", "purge", "findings", "status",
-           "check_message", "first_pass", "OFFERS", "DECISIONS", "write_queue_page"]
+__all__ = ["Workspace", "RunError", "run", "open_cycle", "perceive", "record_outcome", "mark_executed", "purge",
+           "findings", "status", "check_message", "first_pass", "OFFERS", "DECISIONS", "write_queue_page"]
