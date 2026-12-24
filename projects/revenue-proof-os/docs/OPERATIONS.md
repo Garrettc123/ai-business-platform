@@ -239,7 +239,7 @@ revenue-os memo MC-20270107-ABC123
     backup folder the command says it could not reach.
   - Tell the client what stays: each engagement's number, offer, dates and our fee, for our books,
     and an audit log that names proposals by number, not by client. What the learned layer took from
-    their outcomes is a few shared weights that can't be traced to them.
+    their outcomes was theirs alone, and is deleted too.
   - Never type a client's name into an approval note. The audit log can't be changed, so the note
     would stay. `forget` lists any entry that names them.
 
@@ -257,8 +257,9 @@ revenue-os audit
   (`base_decision`) and changes go through tests.
 - **Drift** in a run's output compares this engagement with the client's earlier runs of the same
   offer. A sudden change usually means a different export, not a different business.
-- **Learned layer** reports how many outcomes each offer has. It changes nothing until 20 positive
-  and 50 negative outcomes, and then only adds doubt.
+- **Learned layer** reports how many outcomes each offer has. It learns from each client separately, and
+  changes nothing for one until their own outcomes reach 20 positive and 50 negative. Then it only adds
+  doubt.
 - **First-pass approvals** counts proposals approved as first proposed, against those rejected or
   replaced by a rerun. A falling rate means the drafts need work, not faster approving.
 

@@ -185,10 +185,9 @@ Goals, not results. Each one is checked against the ledger.
   are published only as self-serve tools.
 - Whether to offer the lead review beyond real estate teams.
 - Professional liability insurance before expanding lien work.
-- Whether the learned layer may keep learning across clients. Each offer has one set of weights, on
-  the kind of finding and its flags, never names, numbers or amounts. With few clients that is what
-  lets it learn at all. The alternative is one set per client, which would rarely reach the 20
-  positive and 50 negative outcomes it needs.
+- Whether the learned layer may ever learn across clients. Today each client has their own model, so
+  few will reach the 20 positive and 50 negative outcomes it needs. Sharing would help it learn sooner,
+  but would break the promise that one client's records never inform another's.
 - When the business needs a second person. That person would also be the reviewer for public claims.
 
 ## 12. What is built and what is next
@@ -216,6 +215,6 @@ All of it is in this project, with 299 tests.
 
 The build list is finished. What the software can't supply comes next:
 
-1. Real engagements. Every example here is synthetic, and the learned layer stays silent until an offer
-   has 20 positive and 50 negative outcomes.
+1. Real engagements. Every example here is synthetic, and the learned layer stays silent until a client
+   has 20 positive and 50 negative outcomes on an offer.
 2. The decisions in section 11.

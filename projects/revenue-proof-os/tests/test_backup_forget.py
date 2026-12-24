@@ -185,6 +185,7 @@ def test_forgetting_a_client_leaves_no_trace_of_them(ws, tmp_path):
     assert len(subjects) - len(left) == mine["subjects"] + 4, "their subjects and four engagements"
     assert not ws.db.execute("SELECT 1 FROM kg_facts WHERE source IN (%s)" % ",".join("?" * 4),
                              mine["engagements"]).fetchall()
+    assert [n for n, in ws.db.execute("SELECT name FROM models")] == [ws.model_name("receivables", OTHER)]
     # The other client is untouched, the chain holds, and our own books keep the fee.
     assert ([ws.ledger.engagement(r["engagement"]) for r in keep], findings(ws, keep[2]["engagement"])) == other
     assert ws.queue.audit.verify()[0]

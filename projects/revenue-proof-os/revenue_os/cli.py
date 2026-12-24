@@ -556,8 +556,9 @@ def cmd_status(ws, args) -> int:
              "Audit chain: %s (%d entries)" % ("intact" if s["audit"]["intact"] else "BROKEN", s["audit"]["entries"]),
              "Memory: %(nodes)d subjects, %(edges)d links, %(facts)d facts" % s["memory"]]
     for offer, m in s["models"].items():
-        lines.append("Learned layer %s: %d outcomes, %s" % (offer, m["examples"], "mature" if m["mature"] else
-                                                            "not mature (reported only)"))
+        lines.append("Learned layer %s: %d outcome%s, %s" % (
+            offer, m["examples"], "" if m["examples"] == 1 else "s", "mature for %d of %d clients" % (
+                m["mature"], m["clients"]) if m["mature"] else "not mature for any client (reported only)"))
     if s["rules_to_review"]:
         lines.append("Rules outcomes often contradict (review them): " + ", ".join(s["rules_to_review"]))
     emit(args, s, "\n".join(lines))

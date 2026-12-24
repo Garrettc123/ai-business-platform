@@ -115,8 +115,9 @@ unrelated subjects. One client's history never informs another's. Raw phone numb
 email addresses never enter the memory tables. A test scans them for the example identifiers.
 
 **The learned layer.** It trains once per finding, on the first terminal outcome (paid, recovered,
-booked; or already handled, not a job, spam, lost, written off). It stays report-only until it has
-20 positive and 50 negative outcomes. After that it may only add doubt: an estimate under 0.15
+booked; or already handled, not a job, spam, lost, written off). Each client has their own model for
+each offer, named by pseudonym and deleted when they ask to be forgotten. It stays report-only until
+it has 20 positive and 50 negative outcomes. After that it may only add doubt: an estimate under 0.15
 sends a decision to a person. It never upgrades a decision and never skips one.
 
 ## Standards (`standards.py`, `approvals.py`)

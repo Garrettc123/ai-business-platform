@@ -71,6 +71,7 @@ def forget(ws: Workspace, *, client: str, confirm: str, by: str, at: datetime | 
                    "purged_at = COALESCE(purged_at, ?) WHERE id = ?", (FORGOTTEN, ts(at), eid))
     for offer in OFFERS:
         db.execute("DELETE FROM episodes WHERE scope = ?", ("%s|%s" % (offer, seen["client"].strip().lower()),))
+        db.execute("DELETE FROM models WHERE name = ?", (ws.model_name(offer, seen["client"]),))
     ws.queue.audit.append(ts(at), by.strip(), "forgot", "client", {"engagements": eids})
     db.commit()
     db.execute("VACUUM")

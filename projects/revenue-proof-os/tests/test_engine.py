@@ -217,12 +217,13 @@ def test_learner_trains_once_per_finding(ws):
     with pytest.raises(OutcomeError):
         record_outcome(ws, engagement=eid, finding_key="not-a-key", outcome="paid", amount=1.0, by="founder",
                        evidence="x", at=NOW)
-    assert ws.models.load(ws.model_name("receivables")).describe()["examples"] == 1
+    assert ws.models.load(ws.model_name("receivables", CLIENT)).describe()["examples"] == 1
+    assert status(ws)["models"]["receivables"] == {"examples": 1, "clients": 1, "mature": 0}
 
 
 def test_the_learned_layer_only_adds_doubt_once_mature(ws):
     def decisions_with(model):
-        ws.models.save(ws.model_name("lien_notices"), model)
+        ws.models.save(ws.model_name("lien_notices", CLIENT), model)
         ws.db.commit()
         report = go(ws, "lien_notices", scope_confirmed=True)
         return {d["key"]: (d["decision"], d["rules"]) for d in report["decisions"]}
@@ -240,6 +241,11 @@ def test_the_learned_layer_only_adds_doubt_once_mature(ws):
             assert doubtful[key][0] == "NEEDS_HUMAN" and "learned.doubt" in doubtful[key][1]
         else:
             assert doubtful[key] == (decision, rules)
+    # What one client's outcomes taught never touches another's, however the first one's name is typed.
+    other = go(ws, "lien_notices", scope_confirmed=True, client="Sample Plumbing Co")
+    assert not any("learned.doubt" in d["rules"] for d in other["decisions"])
+    same = go(ws, "lien_notices", scope_confirmed=True, client=CLIENT.upper(), now=NOW + timedelta(days=1))
+    assert any("learned.doubt" in d["rules"] for d in same["decisions"])
 
 
 # ---- approval, delivery and retention ---------------------------------------------------------------

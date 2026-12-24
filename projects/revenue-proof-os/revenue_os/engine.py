@@ -142,8 +142,16 @@ class Workspace:
         person = self.setting("sender")
         return "%s, %s" % (person, business) if person else business
 
-    def model_name(self, offer: str) -> str:
-        return "p_recover:" + offer
+    def model_name(self, offer: str, client: str) -> str:
+        """Each client's outcomes train their own model, named by pseudonym. Nobody else's are ever loaded for them."""
+        return "p_recover:%s|%s" % (offer, self.pseudo("client", client.strip().lower()))
+
+    def learned(self, offer: str) -> dict:
+        """How much the offer's models have seen, over every client."""
+        found = [self.models.load(name).describe() for name, in self.db.execute(
+            "SELECT name FROM models WHERE substr(name, 1, ?) = ?", (len(offer) + 11, "p_recover:%s|" % offer))]
+        return {"examples": sum(m["examples"] for m in found), "clients": len(found),
+                "mature": sum(bool(m["mature"]) for m in found)}
 
 
 # ---- input ---------------------------------------------------------------------------------------
@@ -795,7 +803,7 @@ def _work(ws: Workspace, cycle: Cycle, perceived: Perceived, folder: Path, input
                                                    cycle.eid, cycle.options)
 
     # NAVIGATION: the most valuable findings get their evidence steps first.
-    model = ws.models.load(ws.model_name(offer))
+    model = ws.models.load(ws.model_name(offer, client))
     lookups = Lookups(ws, now)
     # Memory is per client: a subject in one client's records is never linked to another client's.
     tenant = client.lower()
@@ -871,8 +879,8 @@ def _work(ws: Workspace, cycle: Cycle, perceived: Perceived, folder: Path, input
         "at": at, "tz": tz, "today": today.isoformat(), "input": cycle.source, "input_sha256": input_sha,
         "status": perceived.status, "summary": perceived.summary, "decision_counts": counts, "drift": drift,
         "search": search, "budget_left": budget.remaining(),
-        "model": "%s: %d outcomes (%d positive, %d negative), %s" % (
-            ws.model_name(offer), described["examples"], described["positives"], described["negatives"],
+        "model": "this client, this offer: %d outcomes (%d positive, %d negative), %s" % (
+            described["examples"], described["positives"], described["negatives"],
             "mature: can add doubt" if described["mature"] else
             "not mature: reported only, changes nothing until %d positive and %d negative outcomes" % (
                 described["needs"]["positives"], described["needs"]["negatives"])),
@@ -909,9 +917,10 @@ def record_outcome(ws: Workspace, *, engagement: str, finding_key: str, outcome:
         recorded = ws.ledger.record(engagement=engagement, finding_key=finding_key, outcome=outcome, at=at, by=by,
                                     evidence=evidence, level=level, amount=amount, note=note)
         if outcome in POSITIVE + NEGATIVE and ws.models.claim("%s|%s" % (engagement, finding_key), ts(at)):
-            model = ws.models.load(ws.model_name(offer))
+            name = ws.model_name(offer, ws.ledger.engagement(engagement)["client"])
+            model = ws.models.load(name)
             model.fit([(hash_features(feature_names(kind, cues)), 1 if outcome in POSITIVE else 0, 1.0)])
-            ws.models.save(ws.model_name(offer), model)
+            ws.models.save(name, model)
             trained = True
         if outcome in POSITIVE:
             ws.procedural.feedback(rules, confirmed=True)
@@ -1060,7 +1069,7 @@ def status(ws: Workspace) -> dict:
         "proposals": {s: len(ws.queue.list(s)) for s in (PENDING, BLOCKED, APPROVED, EXECUTED, "rejected", "expired")},
         "first_pass": first_pass(ws),
         "audit": {"intact": ok, "first_bad": bad, "entries": n},
-        "models": {o: ws.models.load(ws.model_name(o)).describe() for o in OFFERS},
+        "models": {o: ws.learned(o) for o in OFFERS},
         "rules_to_review": proc["rules_to_review"], "busiest_rules": proc["busiest_rules"],
         "memory": ws.graph.counts(), "episodes": ws.episodes.count(),
         "settings": {k: ("set" if k.startswith("payment_link") and ws.setting(k) else ws.setting(k))

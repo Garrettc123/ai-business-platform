@@ -108,8 +108,8 @@ Add `--json` before the command for machine-readable output. The workspace lives
   permission and review. `revenue-os check` holds any message a person writes to the same rules.
 - Raw client files are deleted within 7 days of receipt, as long as any command that purges runs daily.
   Neither delivery nor running the same file again extends that.
-- Memory is per client: one client's records never inform another's. The one thing shared is the learned
-  layer: per offer, a few weights on the kind of finding and its flags, never a name, number or amount.
+- Memory is per client: one client's records never inform another's, and the learned layer keeps a separate
+  model for each.
 - What a command saves is saved whole or not at all.
 - A newer file proves only what it says. An invoice marked paid can be recorded as paid, once a person
   names the sha256 of what they read. One with nothing owed, or missing from the list, is left to a person.
