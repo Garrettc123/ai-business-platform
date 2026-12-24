@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import __version__
+from . import publish
 from .approvals import ApprovalError, now_utc
 from .backup import KEEP, backup, restore
 from .daily import today, today_text
@@ -23,6 +24,7 @@ from .evidence import Level
 from .forget import about, forget
 from .intake import look, run_all, shell_word
 from .outcomes import OUTCOMES, OutcomeError, memorandum_text
+from .payments import payments, payments_text, reconcile
 from .progress import progress, progress_text, record
 
 DEFAULT_HOME = "~/.garcar-revenue-os"
@@ -36,15 +38,6 @@ def parse_now(value: str | None) -> datetime | None:
     except ValueError:
         raise argparse.ArgumentTypeError("--now must be an ISO time like 2026-12-16T15:00:00Z") from None
     return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
-
-
-def yes_no(value: str) -> int:
-    v = value.strip().lower()
-    if v in ("yes", "y", "true", "1"):
-        return 1
-    if v in ("no", "n", "false", "0"):
-        return 0
-    raise argparse.ArgumentTypeError("answer yes or no")
 
 
 def add_file_options(r):
@@ -105,6 +98,18 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--record", metavar="SHA256", help="record the outcomes you read, named by the sha256 shown")
     g.add_argument("--by", help="who is recording them")
 
+    y = sub.add_parser("payments", help="match a payment provider's export to fees we asked for, or to a client's "
+                                        "recorded outcomes")
+    y.add_argument("file")
+    y.add_argument("--client", help="the export is this client's own: match it to their paid outcomes. Without it, "
+                                    "the export is ours: match it to payments we asked for")
+    y.add_argument("--pick", action="append", default=[], metavar="RECORD=PAYMENT_ID",
+                   help="when more than one payment fits, say which")
+    y.add_argument("--record", metavar="SHA256", help="record the matches you read, named by the sha256 shown")
+    y.add_argument("--by", default="", help="who is recording them")
+    y.add_argument("--tz", default="America/Chicago")
+    y.add_argument("--now", type=parse_now)
+
     f = sub.add_parser("findings", help="list an engagement's findings and decisions")
     f.add_argument("engagement")
     f.add_argument("--decision", choices=DECISIONS)
@@ -145,8 +150,17 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--margin", type=float, help="a fraction, e.g. 0.35")
     t.add_argument("--margin-evidence")
     t.add_argument("--attribution-tier", type=int, choices=(0, 1, 2, 3))
-    t.add_argument("--client-permission", type=yes_no)
-    t.add_argument("--reviewer-approved", type=yes_no)
+    t.add_argument("--by", default="founder", help="who is setting them")
+
+    pm = sub.add_parser("permission", help="record, or withdraw, a client's written permission for public use")
+    pm.add_argument("engagement")
+    pm.add_argument("--evidence", default="", help='where the client wrote it, e.g. "client email 2027-01-20"')
+    pm.add_argument("--withdraw", action="store_true", help="the client took it back; the review goes with it")
+    pm.add_argument("--by", required=True)
+    rv = sub.add_parser("review", help="a second person approves a memorandum for public use")
+    rv.add_argument("engagement")
+    rv.add_argument("--sha256", required=True, help="the memorandum's sha256, as `memo` shows it")
+    rv.add_argument("--by", required=True, help="the reviewer; not someone who worked on the engagement")
 
     m = sub.add_parser("memo", help="the Profit and ROI Evidence Memorandum")
     m.add_argument("engagement")
@@ -269,6 +283,23 @@ def cmd_progress(ws, args) -> int:
     return 0
 
 
+def cmd_payments(ws, args) -> int:
+    if not all("=" in pick for pick in args.pick):
+        raise RunError("Write each --pick as RECORD=PAYMENT_ID.")
+    seen = payments(ws, path=args.file, client=args.client, picks=dict(p.split("=", 1) for p in args.pick),
+                    now=args.now, tz=args.tz)
+    if args.record:
+        done = reconcile(ws, seen, sha256=args.record, by=args.by, at=args.now)
+        emit(args, {**seen, "recorded": done}, "Recorded %d payment%s." % (len(done), "" if len(done) == 1 else "s"))
+        return 0
+    command = "revenue-os payments %s" % shell_word(args.file)
+    command += " --client %s" % shell_word(seen["client"]) if seen["client"] else ""
+    command += "".join(" --pick %s" % shell_word(p) for p in args.pick)
+    command += "" if args.tz == "America/Chicago" else " --tz " + args.tz
+    emit(args, seen, payments_text(seen, command))
+    return 0
+
+
 def cmd_findings(ws, args) -> int:
     items = findings(ws, args.engagement)
     if args.decision:
@@ -334,23 +365,41 @@ def cmd_outcome(ws, args) -> int:
 
 
 def cmd_terms(ws, args) -> int:
-    terms = {k: getattr(args, k) for k in ("fee", "direct_cost", "margin", "margin_evidence", "attribution_tier",
-                                           "client_permission", "reviewer_approved") if getattr(args, k) is not None}
+    terms = {k: getattr(args, k) for k in ("fee", "direct_cost", "margin", "margin_evidence", "attribution_tier")
+             if getattr(args, k) is not None}
     if not terms:
         raise ValueError("Give at least one term to set, e.g. --direct-cost 97.")
     e = ws.ledger.set_terms(args.engagement, **terms)
-    ws.queue.audit.append(now_utc().strftime("%Y-%m-%dT%H:%M:%SZ"), "founder", "terms", args.engagement, terms)
+    ws.queue.audit.append(now_utc().strftime("%Y-%m-%dT%H:%M:%SZ"), args.by.strip() or "founder", "terms",
+                          args.engagement, terms)
     ws.db.commit()
     emit(args, e, "Terms for %s: %s" % (args.engagement, ", ".join("%s=%s" % kv for kv in sorted(terms.items()))))
     return 0
 
 
 def cmd_memo(ws, args) -> int:
-    memo = ws.ledger.memorandum(args.engagement, public=args.public)
-    if memo["refused"]:
-        print("revenue-os: public use refused: %s." % memo["publish_blocked"], file=sys.stderr)
+    m = publish.memo(ws, args.engagement, public=args.public)
+    if m["refused"]:
+        print("revenue-os: public use refused: %s." % m["publish_blocked"], file=sys.stderr)
         return 3
-    emit(args, memo, memorandum_text(memo))
+    emit(args, m, memorandum_text(m))
+    return 0
+
+
+def cmd_permission(ws, args) -> int:
+    if args.withdraw:
+        m = publish.withdraw(ws, args.engagement, by=args.by)
+        emit(args, m, "Permission withdrawn for %s. Take down anything already published." % args.engagement)
+        return 0
+    m = publish.permit(ws, args.engagement, evidence=args.evidence, by=args.by)
+    emit(args, m, "Permission recorded for %s. Public use: %s." % (args.engagement,
+                                                                   m["publish_blocked"] or "permitted"))
+    return 0
+
+
+def cmd_review(ws, args) -> int:
+    m = publish.review(ws, args.engagement, sha256=args.sha256, by=args.by)
+    emit(args, m, "Reviewed. Public use of this exact memorandum: %s." % (m["publish_blocked"] or "permitted"))
     return 0
 
 
@@ -487,10 +536,10 @@ def cmd_status(ws, args) -> int:
 
 
 COMMANDS = {"run": cmd_run, "today": cmd_today, "intake": cmd_intake, "progress": cmd_progress,
-            "findings": cmd_findings, "queue": cmd_queue, "outcome": cmd_outcome, "terms": cmd_terms,
-            "memo": cmd_memo, "settings": cmd_settings, "purge": cmd_purge, "backup": cmd_backup,
-            "forget": cmd_forget, "check": cmd_check,
-            "audit": cmd_audit, "status": cmd_status}
+            "payments": cmd_payments, "findings": cmd_findings, "queue": cmd_queue, "outcome": cmd_outcome,
+            "terms": cmd_terms, "memo": cmd_memo, "permission": cmd_permission, "review": cmd_review,
+            "settings": cmd_settings, "purge": cmd_purge, "backup": cmd_backup, "forget": cmd_forget,
+            "check": cmd_check, "audit": cmd_audit, "status": cmd_status}
 
 
 if __name__ == "__main__":

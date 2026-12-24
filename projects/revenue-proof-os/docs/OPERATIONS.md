@@ -129,6 +129,24 @@ revenue-os progress newer-list.csv --client "Client Name"
 - A call back is not a booked job. Ask, then record `booked`, `spam` or `not_a_job`.
 - The newer file is not copied into the workspace. Delete your own copy within 7 days, like any other.
 
+**From a payment provider's export.** Export the payments list as CSV (it needs an ID, amount, status
+and date column), then:
+
+```bash
+revenue-os payments payments.csv                          # our own export: which clients paid us
+revenue-os payments payments.csv --client "Client Name"   # that client's export: which outcomes it proves
+```
+
+- The first records our fee on engagements where a payment request was sent. The second raises the
+  client's `paid` and `recovered` outcomes to **reconciled**.
+- A payment counts by itself only when its amount is exact, its date fits, and it fits one record.
+  When more than one fits, look the payment up in the provider's dashboard, then add
+  `--pick RECORD=PAYMENT_ID`.
+- Failed, refunded, partly refunded and foreign-currency payments never match. One payment is never
+  used twice.
+- Read the matches, then run the command it prints with your name. Only the payment's ID is kept.
+  Delete the export.
+
 | Outcome | Use when |
 |---|---|
 | `paid`, `recovered` | Money was received. Needs `--amount` |
@@ -166,9 +184,19 @@ revenue-os memo MC-20270107-ABC123
 - Below tier 2 the memo states no ROI and no "incremental" revenue, only revenue on records the
   program touched.
 - Public use, such as a case study, a website figure or a testimonial, needs the client's written
-  permission and a second person's review. Record both:
-  `revenue-os terms ID --client-permission yes --reviewer-approved yes`. Until then,
-  `revenue-os memo ID --public` refuses.
+  permission and a second person's review. Until both are recorded, `revenue-os memo ID --public`
+  refuses.
+
+  ```bash
+  revenue-os permission ID --evidence "client email 2027-01-20" --by YOUR_NAME
+  revenue-os memo ID                                  # the second person reads this
+  revenue-os review ID --sha256 <from the memo> --by THEIR_NAME
+  ```
+
+  - The reviewer can't be anyone who worked on the engagement, and types their own name themselves.
+  - The review covers that exact memorandum. If a figure changes, it needs a new review.
+  - If the client takes permission back: `revenue-os permission ID --withdraw --by YOUR_NAME`, and
+    take down what was published.
 
 ## 8. Retention
 

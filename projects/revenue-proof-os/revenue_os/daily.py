@@ -36,6 +36,7 @@ BANDS = (NOW, TODAY, WEEK, LATER)
 PROMISE_HOURS = {"missed_calls": 24, "lead_review": 48}
 LIEN_DAYS = 10            # the days the lien tool counts as "mail now"
 ASK_AFTER, ASK_UNTIL = timedelta(days=7), timedelta(days=45)   # after delivery: ask what happened
+PAID_BY = timedelta(days=3)       # after a payment request: look for the payment
 MISSED_FOR = timedelta(days=14)   # how long an engagement that was never delivered stays on the list
 SENDS = ("delivery", "request_data")
 BACKUP_EVERY = timedelta(days=2)  # a daily backup that has missed a day
@@ -153,6 +154,12 @@ def _engagement(ws, e, now, zone, final, newest, add):
             add("Ask %s for the %s" % (client, price), "The list was delivered %s. If it was useful, approve and send "
                 "the payment request; if not, reject it." % local_text(delivered, zone), [show(ask)],
                 due=from_ts(ask["expires_at"]), e=e)
+
+    paid_ask = next((p for p in asks if p["status"] == EXECUTED), None)
+    if paid_ask and e["fee"] is None and PAID_BY <= now - from_ts(paid_ask["executed_at"]) < ASK_UNTIL:
+        add("See whether %s paid the $%d" % (client, paid_ask["payload"]["amount_usd"]), "You sent the payment request "
+            "%s, and no fee is recorded. Export your payments from the provider and match them." % local_text(
+                from_ts(paid_ask["executed_at"]), zone), ["revenue-os payments FILE"], e=e)
 
     for d, jobs in mail_by.items():
         if delivered and timedelta(0) <= _end_of(d, zone) - now <= timedelta(days=LIEN_DAYS):

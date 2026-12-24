@@ -73,7 +73,9 @@ baseline. So below tier 2:
 | Every finding cites the file and row it came from | `evidence.py` `SourceRef`; each offer engine | `test_missed_calls.py::test_findings_point_at_the_rows_and_never_claim_more_than_the_log`; `test_lien_parity.py::test_every_invoice_points_back_to_its_row`; `test_lead_review.py::test_lines_point_at_the_physical_file_lines` |
 | An outcome needs a reference to where it is recorded. Paid or recovered needs an amount. Reconciled or verified revenue must name a payment record. One outcome per finding | `outcomes.py` `Ledger.record` | `test_governance.py::test_outcomes_and_the_memorandum`; `test_engine.py::test_learner_trains_once_per_finding` |
 | Gross profit needs a margin with evidence. Net contribution and ROI need a direct cost above zero. ROI also needs attribution tier 2. "Verified" needs every revenue outcome verified | `Ledger.memorandum` | `test_governance.py::test_outcomes_and_the_memorandum` |
-| Public use needs the client's permission and a reviewer's approval | `Ledger.memorandum`; `cli.py` `cmd_memo` | `test_governance.py::test_outcomes_and_the_memorandum`; `test_engine.py::test_cli_round_trip` (`memo --public` exits 3) |
+| Public use needs the client's written permission and a second person's review. The reviewer can't have worked on the engagement, and the review covers the exact memorandum read: a changed figure cancels it | `publish.py` `memo`, `permit`, `review`; `cli.py` `cmd_memo` | `test_publish.py::test_it_takes_permission_and_a_second_person`, `test_anyone_who_worked_on_it_cannot_review_it`, `test_a_changed_figure_cancels_the_review`; `test_engine.py::test_cli_round_trip` (`memo --public` exits 3) |
+| A payment proves a fee or an outcome only when the amount is exact, the date fits and the match is the only one, or a person picks it. Failed, refunded and foreign-currency payments never match, and one payment is never used twice | `payments.py` `payments`, `_read` | `test_payments.py::test_money_that_did_not_arrive_never_matches`, `test_another_amount_or_date_never_matches`, `test_when_two_could_fit_a_person_picks`, `test_a_payment_settles_one_record_across_files` |
+| Payment matches are recorded only by a named person who gives the sha256 of what they read. The payer is never kept | `payments.py` `reconcile` | `test_payments.py::test_our_fee_is_found_and_recorded`, `test_no_payer_is_kept_and_forgetting_covers_payments` |
 | A newer file proves only what it states. Paid or written off in the client's own list can be recorded; nothing owed, a lower balance or a missing invoice is left to a person. A call back is never recorded as a booked job | `progress.py` `_invoice`, `_calls`, `progress` | `test_progress.py::test_each_invoice_says_only_what_the_newer_list_shows`, `test_invoice_rows`, `test_a_newer_call_log` |
 | Outcomes from a file are recorded only by a named person who gives the sha256 of what they read. The same invoice is never counted twice | `progress.py` `record`, `_earlier` | `test_progress.py::test_outcomes_are_recorded_only_as_read_and_only_once`, `test_an_invoice_recorded_from_an_older_list_is_not_counted_twice` |
 | Assumptions are stated, never hidden: Net 30 assumed, a work month taken from an invoice date, a status read from call length | Offer engines; `engine.py` `_checks` | `test_engine.py::test_receivables_example`; `test_missed_calls.py::test_status_read_from_duration_is_marked` |
@@ -146,8 +148,9 @@ Software can't hold these. The founder does, by the procedures in
   `--scope-confirmed` is used.
 - **Opt-outs.** The software keeps no list of prospects. The founder keeps a do-not-contact list
   and passes `--opted-out` or `--bounced` to `check`.
-- **The second reviewer.** `memo --public` needs the reviewer-approved flag. The software can't
-  tell who set it. Until there is a second person, nothing is published as a case study.
+- **The second reviewer.** `review` refuses anyone the audit log shows working on the engagement. The
+  software can't tell who is typing a name, so the second person types their own. Until there is a
+  second person, nothing is published as a case study.
 - **Self-serve buyers.** Never ask them for their invoices; the lien tool promises they stay in the
   browser.
 - **Backups.** `revenue-os backup` is scheduled daily, its folder is as private as the workspace, and a

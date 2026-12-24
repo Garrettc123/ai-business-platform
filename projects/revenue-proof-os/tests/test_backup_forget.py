@@ -10,7 +10,7 @@ from datetime import timedelta
 import pytest
 from test_engine import CLIENT, FILES, NOW, go, proposals
 
-from revenue_os import cli
+from revenue_os import cli, publish
 from revenue_os.backup import KEEP, backup, check, copies, restore
 from revenue_os.daily import today
 from revenue_os.engine import FORGOTTEN, RunError, Workspace, findings, mark_executed, record_outcome
@@ -165,6 +165,7 @@ def test_forgetting_a_client_leaves_no_trace_of_them(ws, tmp_path):
     ws.queue.approve(first["id"], by="founder", sha256=first["payload_sha256"], at=NOW)
     mark_executed(ws, first["id"], by="founder", at=NOW)
     ws.ledger.set_terms(first["engagement"], fee=97, margin=0.35, margin_evidence="%s job costing" % CLIENT)
+    publish.permit(ws, first["engagement"], evidence="%s email 2027-01-07" % CLIENT, by="founder", at=NOW)
     backup(ws, at=NOW)
     backup(ws, to=drive, at=NOW)
     subjects = {pid for pid, in ws.db.execute("SELECT id FROM kg_nodes")}

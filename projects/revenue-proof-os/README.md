@@ -74,12 +74,15 @@ The full procedures: [docs/OPERATIONS.md](docs/OPERATIONS.md).
 | `today` | One ranked list across every client: proposals to read, approved messages to send, blockers, promised turnarounds, lien dates, payments to ask for, outcomes to ask about. Each has its command. Purges first. Also written as `today.html` |
 | `intake FILE --client NAME [--run]` | Say what a client's file is, which offers can read it and what each would show. Stores nothing. `--run` runs every offer that fits (exit 1 if none does) |
 | `progress FILE --client NAME [--record SHA256 --by NAME]` | Match a client's newer export to the earlier findings: paid, called back, gap filled, still open. Records only outcomes the file states, and only the ones you read |
+| `payments FILE [--client NAME] [--pick RECORD=ID] [--record SHA256 --by NAME]` | Match a payment provider's export. Without `--client`, our own: which clients paid us. With it, that client's: which recorded outcomes a payment proves. Only an exact amount that fits one record counts by itself |
 | `run OFFER FILE --client NAME` | Run an engagement: deliverables in `out/`, `founder-brief.md`, `report.json`, proposals |
 | `findings ENGAGEMENT [--decision D]` | List findings with their decision and key |
 | `queue list / show / approve / reject / executed` | The approval queue; approval needs the payload's sha256 |
 | `outcome ENGAGEMENT KEY OUTCOME --by --evidence` | Record what happened; trains the learned layer once per finding |
 | `terms ENGAGEMENT --fee --direct-cost --margin --margin-evidence --attribution-tier` | Set what the memo may use |
-| `memo ENGAGEMENT [--public]` | The evidence memorandum; `--public` is refused (exit 3) without permission and review |
+| `memo ENGAGEMENT [--public]` | The evidence memorandum and its sha256. `--public` is refused (exit 3) without permission and a second person's review |
+| `permission ENGAGEMENT --evidence --by [--withdraw]` | Record a client's written permission for public use, or that they took it back |
+| `review ENGAGEMENT --sha256 --by` | A second person approves that exact memorandum. Refused for anyone who worked on the engagement. A changed figure cancels it |
 | `settings` | Business name, sender, payment link (runtime only, never in source) |
 | `purge` | Delete raw client files past the 7-day retention, expired memory and stale proposals |
 | `check FILE --purpose P` | Hold a message you wrote to the claims and outreach rules (exit 1 if it fails). Prospecting stops at 20 passing messages a day |
@@ -126,6 +129,8 @@ revenue_os/
   daily.py         today: what needs the founder, across every client
   intake.py        what a client's file is, and which offers can read it
   progress.py      what a newer file shows about earlier findings
+  payments.py      match a payment provider's export to fees and outcomes
+  publish.py       public use: the client's permission and a second person's review
   cli.py           the revenue-os command
   offers/          the four offer engines (the lien calendar and lead-list preview are parity-tested)
   rhns/            store, knowledge graph, learner, search, procedural memory, episodes, deliberation

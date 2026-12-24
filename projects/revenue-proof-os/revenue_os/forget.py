@@ -63,10 +63,12 @@ def forget(ws: Workspace, *, client: str, confirm: str, by: str, at: datetime | 
         db.execute("DELETE FROM kg_facts WHERE source = ?", (eid,))
         db.execute("DELETE FROM decisions WHERE engagement = ?", (eid,))
         db.execute("DELETE FROM outcomes WHERE engagement = ?", (eid,))
+        db.execute("DELETE FROM payments WHERE engagement = ? AND finding_key != ''", (eid,))  # our fee's stays
+        db.execute("DELETE FROM public_use WHERE engagement = ?", (eid,))
         db.execute("DELETE FROM trained WHERE example LIKE ?", (eid + "|%",))
         ws.queue.forget(eid)
         db.execute("UPDATE engagements SET client = ?, summary = '{}', input_sha256 = '', direct_cost = NULL, "
-                   "margin = NULL, margin_evidence = NULL, attribution_tier = 0, client_permission = 0, "
+                   "margin = NULL, margin_evidence = NULL, attribution_tier = 0, "
                    "purged_at = COALESCE(purged_at, ?) WHERE id = ?", (FORGOTTEN, ts(at), eid))
     for offer in OFFERS:
         db.execute("DELETE FROM episodes WHERE scope = ?", ("%s|%s" % (offer, seen["client"].strip().lower()),))

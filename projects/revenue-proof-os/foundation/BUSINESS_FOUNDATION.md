@@ -201,6 +201,8 @@ Built and tested:
 - a daily list of what needs the founder, across every client;
 - intake that recognizes a client's file and shows what each offer would find in it;
 - progress, which reads a client's newer export and shows what happened to the earlier findings;
+- payments, which matches a payment provider's export to our fees and to a client's outcomes;
+- a two-person rule for public claims, tied to the exact memorandum the second person read;
 - forgetting a client on request, with the audit chain kept intact;
 - a daily purge and backup in one command, with checked copies and a tested restore;
 - the `revenue-os` command.
@@ -209,7 +211,4 @@ All of it is in this project, with 162 tests.
 
 Next, in order:
 
-1. Payment reconciliation: import the payment provider's CSV export and mark matching outcomes
-   reconciled. `progress` already reads what the client's own list says; this adds the payment record.
-2. A two-person rule in software for public claims, once there is a second person.
-3. A local web view that approves from the page. `queue.html` and `today.html` are read-only.
+1. A local web view that approves from the page. `queue.html` and `today.html` are read-only.

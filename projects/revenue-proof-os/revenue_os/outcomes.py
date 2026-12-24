@@ -46,13 +46,18 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS engagements (
     id TEXT PRIMARY KEY, client TEXT NOT NULL, offer TEXT NOT NULL, created_at TEXT NOT NULL, tz TEXT NOT NULL,
     folder TEXT NOT NULL, input_sha256 TEXT NOT NULL, fee REAL, direct_cost REAL, margin REAL, margin_evidence TEXT,
-    attribution_tier INTEGER NOT NULL DEFAULT 0, client_permission INTEGER NOT NULL DEFAULT 0,
-    reviewer_approved INTEGER NOT NULL DEFAULT 0, delivered_at TEXT, purge_after TEXT, purged_at TEXT,
+    attribution_tier INTEGER NOT NULL DEFAULT 0, delivered_at TEXT, purge_after TEXT, purged_at TEXT,
     summary TEXT NOT NULL DEFAULT '{}');
 CREATE TABLE IF NOT EXISTS outcomes (
     id INTEGER PRIMARY KEY AUTOINCREMENT, engagement TEXT NOT NULL, finding_key TEXT NOT NULL, outcome TEXT NOT NULL,
     amount REAL, at TEXT NOT NULL, level TEXT NOT NULL, evidence TEXT NOT NULL, recorded_by TEXT NOT NULL,
     note TEXT NOT NULL DEFAULT '', UNIQUE (engagement, finding_key, outcome));
+CREATE TABLE IF NOT EXISTS payments (
+    payment TEXT PRIMARY KEY, engagement TEXT NOT NULL, finding_key TEXT NOT NULL, amount REAL NOT NULL,
+    at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS public_use (
+    engagement TEXT PRIMARY KEY, evidence TEXT NOT NULL, permission_by TEXT NOT NULL, permission_at TEXT NOT NULL,
+    reviewed_by TEXT, reviewed_at TEXT, reviewed_sha256 TEXT);
 """
 
 
@@ -91,8 +96,7 @@ class Ledger:
         return [self.engagement(r[0]) for r in self.db.execute("SELECT id FROM engagements ORDER BY created_at, id")]
 
     def set_terms(self, eid: str, **terms) -> dict:
-        allowed = {"fee", "direct_cost", "margin", "margin_evidence", "attribution_tier", "client_permission",
-                   "reviewer_approved"}
+        allowed = {"fee", "direct_cost", "margin", "margin_evidence", "attribution_tier"}
         bad = set(terms) - allowed
         if bad:
             raise OutcomeError("Unknown engagement terms: %s" % ", ".join(sorted(bad)))
@@ -140,6 +144,13 @@ class Ledger:
         self.db.commit()
         return {"engagement": engagement, "finding_key": finding_key, "outcome": outcome, "amount": amount}
 
+    def reconcile(self, engagement: str, finding_key: str, outcome: str, *, evidence: str):
+        """Raise a recorded outcome to reconciled: its amount was matched to a payment record. The caller commits."""
+        if self.db.execute("UPDATE outcomes SET level = ?, evidence = evidence || '; ' || ? WHERE engagement = ? AND "
+                           "finding_key = ? AND outcome = ?", (Level.RECONCILED.label, evidence, engagement,
+                                                               finding_key, outcome)).rowcount != 1:
+            raise OutcomeError("No %s outcome is recorded for %s in %s." % (outcome, finding_key, engagement))
+
     def outcomes(self, engagement: str | None = None) -> list[dict]:
         cur = self.db.execute("SELECT * FROM outcomes" + (" WHERE engagement = ?" if engagement else "") +
                               " ORDER BY at, id", (engagement,) if engagement else ())
@@ -147,7 +158,8 @@ class Ledger:
         return [dict(zip(cols, r)) for r in cur]
 
     # ---- the memorandum
-    def memorandum(self, eid: str, *, public: bool = False) -> dict:
+    def memorandum(self, eid: str) -> dict:
+        """The figures. Whether they may be used publicly is decided in publish.py."""
         e = self.engagement(eid)
         rows = self.outcomes(eid)
         revenue_rows = [r for r in rows if r["outcome"] in REVENUE]
@@ -178,15 +190,12 @@ class Ledger:
             figures["net_contribution"] = net
             figures["roi_percent"] = round(net / cost * 100, 1)
         verified = bool(levels) and all(lv == Level.VERIFIED for lv in levels)
-        public_ok = bool(e["client_permission"]) and bool(e["reviewer_approved"])
         counts = {k: sum(1 for r in rows if r["outcome"] == k) for k in OUTCOMES}
         return {"engagement": eid, "offer": e["offer"], "client": e["client"], "fee": e["fee"], "direct_cost": cost,
                 "margin": e["margin"], "margin_evidence": e["margin_evidence"], "attribution_tier": tier,
                 "attribution": ATTRIBUTION[tier], "figures": figures, "not_stated": blocked, "outcomes": counts,
                 "revenue_rows": len(revenue_rows), "weakest_evidence": weakest.label if weakest else None,
-                "may_say_verified": verified, "may_publish": public_ok,
-                "publish_blocked": None if public_ok else "needs the client's permission and a reviewer's approval",
-                "refused": public and not public_ok}
+                "may_say_verified": verified, "may_publish": False, "publish_blocked": "not reviewed"}
 
     # ---- retention
     @staticmethod
@@ -235,5 +244,5 @@ def memorandum_text(memo: dict) -> str:
            "- Evidence status: %s" % ("verified" if memo["may_say_verified"] else "not verified"),
            "- Public use: %s" % (
                "permitted" if memo["may_publish"] else "not permitted (%s)" % memo["publish_blocked"]),
-           ""]
+           *(["- Memorandum sha256: %s" % memo["memo_sha256"]] if "memo_sha256" in memo else []), ""]
     return "\n".join(out)

@@ -71,6 +71,7 @@ Three commands use the cycle's parts without changing its rules.
 |---|---|---|
 | `intake` (`intake.py`) | REASON | Hands the file to each offer's own reader. An offer fits when its reader finds what it needs. Shows the summary and the rule decisions a run would start from, before memory and links. Writes nothing. With `--run`, runs every offer that fits, lien notices first, so HARMONY can link the chase list to the notice dates |
 | `progress` (`progress.py`) | FEEDBACK | Reads a newer export, turns its rows into the same pseudonyms, and matches them to the earlier findings. It works after the raw files are purged, and keeps no copy of the newer file |
+| `payments` (`payments.py`) | FEEDBACK | Reads a payment provider's export and matches it to fees we asked for, or to a client's paid and recovered outcomes. Exact amounts and dates only; anything ambiguous is left to a person. Keeps the payment's ID, never the payer |
 | `today` (`daily.py`) | NAVIGATION | Collects what every engagement waits for from the ledger, the queue and memory. Orders it by band (now, today, this week, when you can), then by due time |
 
 **What a newer file may say.** `progress` reports a state for each earlier finding:
